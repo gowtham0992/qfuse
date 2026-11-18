@@ -2,6 +2,10 @@
 #include <sys/stat.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
+#include <sys/neutrino.h>
+#include <sys/procfs.h>
+#include <sys/states.h>
+#include <devctl.h>
 #include <fcntl.h>
 #include <dirent.h>
 #include <sched.h>
@@ -146,32 +150,32 @@ static int workflow(void)
         return -1;
     return 0;
 }
+/* Query procfs directly. A forked observer would inherit this test's
+ * descriptors on the mount, and its exit-time close would itself queue on the
+ * namespace being observed. */
 static unsigned thread_state_count(pid_t pid, const char *state)
 {
-    int pipefd[2];
-    CHECK(!pipe(pipefd));
-    pid_t probe = fork();
-    CHECK(probe >= 0);
-    if (!probe) {
-        close(pipefd[0]);
-        dup2(pipefd[1], STDOUT_FILENO);
-        close(pipefd[1]);
-        char number[32];
-        snprintf(number, sizeof(number), "%d", pid);
-        execlp("pidin", "pidin", "-p", number, NULL);
-        _exit(127);
-    }
-    close(pipefd[1]);
-    FILE *stream = fdopen(pipefd[0], "r");
-    CHECK(stream);
-    char line[512];
+    int known = !strcmp(state, "REPLY") || !strcmp(state, "MUTEX") || !strcmp(state, "CONDVAR");
+    CHECK(known);
+    unsigned wanted = !strcmp(state, "REPLY")   ? (unsigned)STATE_REPLY
+                      : !strcmp(state, "MUTEX") ? (unsigned)STATE_MUTEX
+                                                : (unsigned)STATE_CONDVAR;
+    char name[64];
+    snprintf(name, sizeof(name), "/proc/%d/as", pid);
+    int fd = open(name, O_RDONLY | O_CLOEXEC);
+    CHECK(fd >= 0);
     unsigned count = 0;
-    while (fgets(line, sizeof(line), stream))
-        if (strstr(line, state))
-            count++;
-    fclose(stream);
-    int status;
-    CHECK(waitpid(probe, &status, 0) == probe && WIFEXITED(status) && !WEXITSTATUS(status));
+    procfs_status status = {0};
+    status.tid = 1;
+    for (;;) {
+        int e = devctl(fd, DCMD_PROC_TIDSTATUS, &status, sizeof(status), NULL);
+        if (e == ESRCH)
+            break;
+        CHECK(!e);
+        count += status.state == wanted;
+        status.tid++;
+    }
+    CHECK(!close(fd));
     return count;
 }
 int main(int argc, char **argv)

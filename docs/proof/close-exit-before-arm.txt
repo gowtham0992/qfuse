@@ -1,0 +1,18 @@
+Expected negative control: close-exit regression against the pre-fix server.
+Author-run, QNX 8.0 aarch64le, four-CPU QEMU guest, 2026-11-18 UTC.
+Server: qfuse-inflight built from public revision 2f4f6ec (cksum 1694530181 313360).
+Test: test-stall-load --close-exit (added after that revision).
+
+PASS saturation precondition: all 32 admitted read clients are kernel REPLY-blocked while one callback is held
+PASS saturated mount answers a new open with EAGAIN while exit closes are queued
+FAIL 0 of 40 killed clients holding healthy descriptors exited while admission stayed saturated
+INFO killed clients were reaped 5006 ms after SIGKILL
+FAIL healthy close under a persistent stall returns EAGAIN within the close bound, descriptor closed
+FAIL saturation line 411: responsive && reaped == EXITERS && bounded errno=11
+
+Cause: revision 7e0c94a/096aa6d made a healthy flush-capable close wait without
+bound for callback admission. A close sent on behalf of a killed process cannot
+be unblocked, so the process could not exit while admission stayed full, and
+each such close retained a receiver thread. A shell probe on the same build saw
+41 killed clients remain, 33 server threads waiting, and a new open blocked for
+22 seconds instead of returning EAGAIN.

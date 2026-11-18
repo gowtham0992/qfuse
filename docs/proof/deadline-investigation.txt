@@ -1,0 +1,52 @@
+Deadline-failure investigation: host scheduling versus filesystem behaviour
+Author-run, 2026-11-17/18 UTC. QNX 8.0 aarch64le and x86_64 guests, four CPUs
+each, QEMU multi-threaded TCG, both inside one four-CPU Linux VM on an Apple
+M4 host. No physical board. Deadlines were not changed at any point.
+
+Question. Earlier combined runs recorded two failures: x86 `test-stall --timer`
+(unrelated access, priority-50 listing and kernel timeout all missed 1 s) and
+ARM `test-stall-load` (four of 32 clients late). Were these filesystem defects
+or the emulator failing to schedule the guest?
+
+Step 1, unchanged binaries from public revision 2f4f6ec, six gates per
+iteration (test-stall, --timer, --exit; test-stall-load, --open,
+--close-pressure):
+  ARM alone, x86 guest idle     72 runs   72 pass
+  x86 alone, ARM guest idle     72 runs   72 pass
+  both guests at once          120 runs  119 pass, 1 fail (ARM test-stall-load:
+                                          all 32 clients returned ETIMEDOUT, at
+                                          least one more than 1 s late)
+
+Step 2, instrument. tests/gap_probe.h adds one thread per guest CPU at
+priority 60 and one at the default priority. Each sleeps 1 ms in a loop and
+records its largest overrun. Nothing in QFuse or the tests runs above
+priority 50, so a priority-60 overrun is time during which that guest CPU
+executed nothing. The saturation test also prints its worst client lateness.
+
+Step 3, instrumented runs (worst client lateness / largest priority-60 overrun):
+  ARM idle, 6 runs                          20-34 ms /   2-38 ms   all pass
+  both guests at once, 120 runs    ARM  up to 247 ms / 138 ms      all pass
+                                   x86  up to  55 ms /  82 ms
+  both guests + six host CPU       ARM  up to 790 ms / 522 ms      75 of 80 pass;
+  burners in the Linux VM, 80 runs x86  up to 199 ms / 450 ms      5 fail, all
+                                                                   test-stall --timer
+                                                                   (one on its alarm)
+
+Under the burners the failing output matches the recorded x86 failure line for
+line (unrelated path, priority-50 listing and ETIMEDOUT all FAIL; the printed
+errno 11 is left over from the test's non-blocking pipe). In 250 further
+`test-stall --timer` runs on ARM under burners, 35 failed a deadline and two
+ended on the test's own 60 s alarm; one passing run took 78 s. A watchdog that
+dumps thread states caught no deadlock in the last 100 of those runs.
+
+Conclusion. Client lateness rises and falls with the time the guest CPUs are
+not executing, and the failures can be produced on demand by starving the
+emulator and do not occur with one guest active (152 of 152). The recorded failures
+are attributed to host scheduling of the emulated CPUs, not to QFuse. This is
+evidence for that attribution on this lab, not proof that no timing defect
+exists, and it says nothing about hardware latency.
+
+What changed as a result. test-stall and test-stall-load now always print the
+probe's overruns, and the saturation test prints worst client lateness, so a
+future deadline failure carries the evidence needed to interpret it. Verdicts
+and deadlines are unchanged: a late reply still fails.

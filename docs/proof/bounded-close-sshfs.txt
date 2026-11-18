@@ -1,0 +1,41 @@
+SSHFS on the bounded-close build
+Author-run, 2026-11-18 UTC, four-CPU QNX 8.0 QEMU guests, one guest at a time.
+Read-only and writable synthetic SFTP fixtures were started separately on the container
+loopback and stopped afterwards. Result lines only; the wrong-host-key run is the expected
+negative connection check. Commands: run-conformance.sh --readonly-sshfs, --writable-sshfs.
+
+aarch64le read-only
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS negative connection: authentication failure exits and detaches the staged mount
+### exit=0 --readonly-sshfs
+aarch64le writable
+PASS SSHFS concurrent namespace: 8 clients create/write/rename/read/unlink independent files
+PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod, timestamps, rename, symlink, statfs and persisted remount
+### exit=0 --writable-sshfs
+
+x86_64 read-only
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS negative connection: authentication failure exits and detaches the staged mount
+### exit=0 --readonly-sshfs
+x86_64 writable
+PASS SSHFS concurrent namespace: 8 clients create/write/rename/read/unlink independent files
+PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod, timestamps, rename, symlink, statfs and persisted remount
+### exit=0 --writable-sshfs

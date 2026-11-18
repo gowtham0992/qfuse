@@ -928,7 +928,7 @@ static int io_close_dup(resmgr_context_t *ctp, io_close_t *msg, iofunc_ocb_t *ba
         request_handle(f->handle);
         int flush_ready = 0, locked_operation = 0;
         if (current_request) {
-            current_request->close_wait = 1;
+            close_wait_begin();
             if (!atomic_load(&f->handle->interrupted) && claim_payload_wait()) {
                 flush_ready = !take_gate || !namespace_node(f->node, 0, 1);
                 if (flush_ready) {
@@ -941,7 +941,7 @@ static int io_close_dup(resmgr_context_t *ctp, io_close_t *msg, iofunc_ocb_t *ba
                     flush_ready = !e && !operation_abandoned();
                 }
             }
-            current_request->close_wait = 0;
+            close_wait_end();
         }
         if (!current_request || !flush_ready) {
             f->handle->deferred_flush = 1;

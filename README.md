@@ -116,7 +116,8 @@ read its file, and stop it using your own SDK and target.
   permissions, concurrent clients and process-death recovery.
 - Held-callback tests cover unrelated directory access, priority-50 clients,
   signal/kernel-timeout interruption, descriptor close/exit and late replies.
-- Saturation tests fill the admitted request budget and check timeout handling.
+- Saturation tests fill the admitted request budget and check timeout handling,
+  and that killed clients still exit and the mount still answers while it is full.
 - Clean-clone rebuilds in separate Ubuntu userlands on the same owner's host.
   Independent developer reproduction is [requested separately](https://github.com/gowtham0992/qfuse/issues/1).
 

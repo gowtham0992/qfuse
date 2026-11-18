@@ -67,6 +67,7 @@ static int pool_handler(dispatch_context_t *ctp)
     int control = control_message(c);
     struct pending_request r = {.rcvid = c->rcvid, .context = c, .payload = !control};
     atomic_init(&r.cancelled, 0);
+    atomic_init(&r.close_expired, 0);
     pthread_mutex_lock(&pending_mutex);
     if (r.payload && payload_requests == REQUEST_LIMIT) {
         pthread_mutex_unlock(&pending_mutex);
@@ -109,12 +110,15 @@ static int pool_handler(dispatch_context_t *ctp)
 }
 /* A receiver-independent fallback handles kernel unblock flags even when all
  * dispatch workers are inside foreign callbacks or waiting for per-file locks.
- * It never takes filesystem locks, invokes callbacks, or consumes SDK pulses. */
+ * It also expires queued closes. It never takes per-file or state locks,
+ * invokes callbacks, or consumes SDK pulses. */
 static _Atomic int cancel_monitor_stop;
 static void *cancel_monitor(void *unused)
 {
     (void)unused;
     while (!atomic_load(&cancel_monitor_stop)) {
+        uint64_t current = monotonic_ns();
+        int expired = 0;
         pthread_mutex_lock(&pending_mutex);
         for (struct pending_request *r = pending; r; r = r->next) {
             struct _msg_info info;
@@ -123,6 +127,16 @@ static void *cancel_monitor(void *unused)
                 r->interrupt_requested = 1;
                 cancel_waiter(r);
             }
+            /* A close sent for an exiting client has nobody left to unblock. */
+            if (r->close_deadline && current >= r->close_deadline &&
+                !atomic_load(&r->close_expired)) {
+                atomic_store(&r->close_expired, 1);
+                expired = 1;
+            }
+        }
+        if (expired) {
+            pthread_cond_broadcast(&payload_ready);
+            qf_gate_notify(&namespace_gate);
         }
         pthread_mutex_unlock(&pending_mutex);
         struct timespec pause = {0, 10000000};

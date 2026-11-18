@@ -20,8 +20,9 @@ The default profile admits 32 ordinary requests, retains at most 1,024 physical
 OCBs including deferred cleanup, indexes at most 8,192 namespace nodes, limits a
 directory snapshot to 1 MiB and individual data messages to 64 KiB. Larger client
 transfers use normal partial I/O. Admission exhaustion returns `EAGAIN`. New opens fail when the physical
-OCB budget is exhausted. The request pool can grow to 64 threads, leaving
-capacity for descriptor lifecycle and control messages.
+OCB budget is exhausted. The request pool can grow to 64 threads. Admitted
+requests use at most 32 and queued closes at most 16, leaving receivers for
+descriptor lifecycle and control messages.
 
 Callbacks on different files may overlap. The tests demonstrate request
 concurrency, callback overlap and clean four-CPU scheduling runs; no test asserts
@@ -71,10 +72,17 @@ handles and lasts for that open handle's lifetime.
 
 Healthy closes queue for callback admission, their path lease and per-file
 operation lock, including in multithreaded mode and under ordinary admission
-pressure. They report the actual flush result. These waits remain interruptible;
-a cancelled wait or an already interrupted handle still defers cleanup.
-Explicit fsync and ordinary synchronous flush errors remain visible to callers;
-a deferred flush cannot report an error to an already closed descriptor.
+pressure, and then report the actual flush result. That queue is bounded: a
+close waits at most one second in total, and at most 16 closes wait for
+admission at once. A close that exceeds either bound, is cancelled, or belongs
+to an already interrupted handle defers its flush, returns `EAGAIN` and leaves
+the descriptor closed. The bound exists because the kernel also closes
+descriptors for a killed or exiting process, and that close cannot be unblocked;
+without it a client could not exit while the filesystem stayed saturated. A
+process holding several flush-capable descriptors on a saturated mount can
+therefore take up to one second per descriptor to exit. Explicit fsync and
+ordinary synchronous flush errors remain visible to callers; a deferred flush
+cannot report an error to an already closed descriptor.
 
 ## Boundaries
 

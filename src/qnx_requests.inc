@@ -12,7 +12,12 @@ static _Thread_local int namespace_exclusive;
 static _Thread_local struct node *operation_owner;
 #define REQUEST_LIMIT 32
 #define OCB_LIMIT 1024
-static unsigned payload_requests, cancelled_requests;
+/* A close may queue briefly for a flush callback, but it must never trap its
+ * caller. Process exit closes descriptors on behalf of a client that can no
+ * longer be unblocked, so the wait is bounded in time and in receiver threads. */
+#define CLOSE_WAIT_NS 1000000000ULL
+#define CLOSE_WAITERS 16
+static unsigned payload_requests, cancelled_requests, close_waiters;
 static pthread_mutex_t state_mutex;
 static pthread_once_t state_once = PTHREAD_ONCE_INIT;
 static int state_error;
@@ -26,7 +31,8 @@ struct pending_request {
     resmgr_context_t *context;
     int waiting, interrupt_requested, payload, close_wait;
     struct open_handle *handle;
-    _Atomic int cancelled;
+    uint64_t close_deadline;
+    _Atomic int cancelled, close_expired;
     struct pending_request *next;
 };
 static struct pending_request *pending;
@@ -82,6 +88,34 @@ static void state_restore(unsigned depth)
 static int request_cancelled(void)
 {
     return current_request && atomic_load(&current_request->cancelled);
+}
+static uint64_t monotonic_ns(void)
+{
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t))
+        abort();
+    return (uint64_t)t.tv_sec * 1000000000ULL + (uint64_t)t.tv_nsec;
+}
+/* A queued close gives up when its client is unblocked, its handle was already
+ * interrupted, or the cancel monitor reports that its deadline has passed. */
+static int close_abandoned(struct pending_request *r)
+{
+    return atomic_load(&r->cancelled) || atomic_load(&r->close_expired) ||
+           (r->handle && atomic_load(&r->handle->interrupted));
+}
+static void close_wait_begin(void)
+{
+    pthread_mutex_lock(&pending_mutex);
+    current_request->close_deadline = monotonic_ns() + CLOSE_WAIT_NS;
+    current_request->close_wait = 1;
+    pthread_mutex_unlock(&pending_mutex);
+}
+static void close_wait_end(void)
+{
+    pthread_mutex_lock(&pending_mutex);
+    current_request->close_deadline = 0;
+    current_request->close_wait = 0;
+    pthread_mutex_unlock(&pending_mutex);
 }
 static void request_handle(struct open_handle *handle)
 {
@@ -156,7 +190,9 @@ static int claim_payload(void)
 }
 /* A healthy close is lifecycle work, but a supplied flush is a callback.
  * Queue for callback admission instead of turning normal load into close errors.
- * The kernel-unblock monitor wakes this wait; interrupted handles still defer.
+ * The monitor wakes this wait on client unblock and on the close deadline. At
+ * most CLOSE_WAITERS closes queue here, so stalled callbacks plus exiting
+ * clients cannot consume every receiver; the rest defer their flush at once.
  */
 static int claim_payload_wait(void)
 {
@@ -165,15 +201,16 @@ static int claim_payload_wait(void)
     unsigned depth = state_drop();
     waiting_begin();
     pthread_mutex_lock(&pending_mutex);
-    int e = 0;
-    while (payload_requests >= REQUEST_LIMIT && !request_cancelled() &&
-           !(current_request->handle && atomic_load(&current_request->handle->interrupted))) {
+    int e = 0, queued = close_waiters < CLOSE_WAITERS;
+    close_waiters += queued;
+    while (queued && payload_requests >= REQUEST_LIMIT && !close_abandoned(current_request)) {
         e = pthread_cond_wait(&payload_ready, &pending_mutex);
         if (e)
             break;
     }
-    int available = !e && payload_requests < REQUEST_LIMIT && !request_cancelled() &&
-                    !(current_request->handle && atomic_load(&current_request->handle->interrupted));
+    close_waiters -= queued;
+    int available =
+        !e && payload_requests < REQUEST_LIMIT && !close_abandoned(current_request);
     if (available) {
         payload_requests++;
         current_request->payload = 1;
@@ -186,14 +223,12 @@ static int claim_payload_wait(void)
 static int operation_abandoned(void)
 {
     return request_cancelled() ||
-           (current_request && current_request->close_wait && current_request->handle &&
-            atomic_load(&current_request->handle->interrupted));
+           (current_request && current_request->close_wait && close_abandoned(current_request));
 }
 static int namespace_cancelled(void *p)
 {
     struct pending_request *r = p;
-    return r && (atomic_load(&r->cancelled) ||
-                 (r->close_wait && r->handle && atomic_load(&r->handle->interrupted)));
+    return r && (atomic_load(&r->cancelled) || (r->close_wait && close_abandoned(r)));
 }
 static int namespace_enter(const char *const *paths, unsigned count, int exclusive, int wait)
 {

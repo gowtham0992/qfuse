@@ -49,8 +49,11 @@ Directory snapshots reserve a subtree during collection. Noncanonical spellings
 use a conservative whole-namespace scope. Single-thread mode also uses a global
 exclusive lease. Ordinary descriptor duplication, paging-handle setup and local
 controls bypass namespace waits. Close bookkeeping bypasses the per-file
-operation mutex. Healthy single-thread closes queue for their flush; other
-control callbacks obtain a nonblocking safe scope before invoking foreign code.
+operation mutex. A close with a flush callback queues for admission, its path
+lease and the operation mutex for at most one second, with at most 16 closes
+waiting for admission; the cancel monitor expires that deadline, because a close
+sent for an exiting process has no client left to unblock. Other control
+callbacks obtain a nonblocking safe scope before invoking foreign code.
 Interrupted I/O atomically marks its shared open handle before the client is
 unblocked. A later close on a handle with a flush callback defers that callback,
 reports `EAGAIN` and closes the descriptor, so cleanup cannot trap the caller in
@@ -85,10 +88,18 @@ and connect/open paths use it. A thread already inside a foreign callback keeps
 its admission slot, buffers and lock until the callback returns; these cannot be
 reclaimed safely merely because the client stopped waiting.
 
-Namespace condition waits, timed operation-mutex waits and the periodic cancel
-monitor are three separate mechanisms. At saturation, many operation-lock
-waiters can wake every 10 ms in addition to the monitor's scan. Their CPU cost
-is unmeasured; this is not a polling-free implementation.
+The waits use three separate mechanisms:
+
+| Wait | Mechanism | Ends when |
+| --- | --- | --- |
+| Namespace path lease | Condition variable per queued lease | Lease release, client unblock, close deadline |
+| Per-file operation mutex | Kernel timed mutex wait, retried every 10 ms | Mutex acquired, client unblock, close deadline |
+| Close waiting for admission | Condition variable, at most 16 waiters | A slot frees, client unblock, close deadline |
+| Cancel monitor | Dedicated thread scanning pending requests every 10 ms | Runs for the life of the mount |
+
+At saturation, many operation-lock waiters can wake every 10 ms in addition to
+the monitor's scan. Their CPU cost is unmeasured; this is not a polling-free
+implementation.
 
 The default admission budget reserves dispatcher capacity for descriptor and
 control work. A full budget produces backpressure rather than adding unbounded

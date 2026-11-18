@@ -177,21 +177,28 @@ current build outputs remain in the owner's private environment.
 ## Current engineering update
 
 The current core was rebuilt from private source snapshots for both architectures;
-[core-builds.json](../proof/core-builds.json) identifies the 14 matching core files.
-The earlier SMP transcripts above retain their historical scope. Current runs:
+[core-builds.json](../proof/core-builds.json) identifies the 14 matching core files,
+and every deployed target file was checksum-matched to that build before testing.
+The earlier SMP transcripts above retain their historical scope. Runs on the
+current core, each guest tested while the other was idle:
 
-- [ARM native/5,000-file/namespace](../proof/improved-native-arm.txt), including
-  all 51 cases and successful serial, parallel and same-file healthy closes.
-- [ARM isolated stress](../proof/improved-stress-arm.txt) and
-  [x86 complete sequential run](../proof/improved-x86.txt), including cancelled
-  read/open waiters and healthy close under 32-slot admission pressure.
-- [SSHFS writes on both architectures](../proof/improved-sshfs-writes.txt),
-  plus [ARM readonly/priority/wrong-key checks](../proof/improved-arm-readonly-sshfs.txt).
-- [Rebuilt bindfs](../proof/improved-bindfs.txt) with the current library.
-- [Fresh native recipe/package verification](../proof/native-recipe-current.txt)
-  for both architectures, including unchanged upstream example links.
-- [Optional enforcing service profile](security.md), independently scoped from
-  the ordinary root-server suite.
+- Complete native suites on [ARM](../proof/bounded-close-native-arm.txt) and
+  [x86](../proof/bounded-close-native-x86.txt): all 51 cases, the 5,000-file
+  copy/diff, stall, namespace and saturation gates, with scheduling-gap figures.
+- [Close gates and the close-exit regression](../proof/bounded-close.txt) on
+  both architectures.
+- [SSHFS read-only and writable checks](../proof/bounded-close-sshfs.txt) on
+  both architectures, including the wrong-host-key rejection and eight
+  concurrent namespace clients.
+- [Rebuilt bindfs](../proof/bounded-close-bindfs.txt) on x86 with the current
+  library.
+
+Not repeated on the current core, and therefore still scoped to the previous
+core revision (`096aa6d`), which differs only in the close-wait bound:
+[native recipe/package verification](../proof/native-recipe-current.txt), the
+[optional enforcing service profile](security.md), the
+[listing measurements](measurement.md) and the live-share walkthrough. The
+`improved-*` transcripts in `docs/proof` are that previous revision's runs.
 
 The new close-pressure regression failed against the previous server: after
 admission became available, a healthy close returned EAGAIN. It now waits for
@@ -207,7 +214,35 @@ permission. These tests run on both architectures.
 
 Earlier combined runs retained failures: x86 timed interruption/isolation and
 ARM saturation deadlines failed while multiple guests/workloads were active.
-The same unchanged tests passed sequentially with the other guest idle and the
-policy guest stopped. Host contention is a plausible explanation, not a proven
-root cause. This evidence does not establish availability under host
-oversubscription. No deadline was loosened to obtain the successful reruns.
+A later investigation reproduced them: the unchanged tests passed 144 of 144
+runs with one guest active, failed once in 120 runs with both guests active,
+and failed repeatedly once the emulator host was deliberately starved of CPU.
+The deadline tests now carry a scheduling-gap probe (`tests/gap_probe.h`): a
+priority-60 thread per guest CPU records how long a 1 ms sleep overran. Client
+lateness tracked those overruns, which reached about half a second under
+starvation and stayed under 40 ms on an idle host. The failures are therefore
+attributed to the emulator not scheduling guest CPUs. See
+[deadline-investigation.txt](../proof/deadline-investigation.txt) for counts
+and limits. This does not establish availability under host oversubscription,
+and no deadline was loosened: a late reply still fails, with the probe's
+figures printed beside it.
+
+## Bounded close
+
+The close-admission change above introduced a defect that its own regression
+did not cover. A close sent on behalf of a killed process cannot be unblocked,
+so with admission full that process could not exit, and each such close kept a
+receiver thread. `test-stall-load --close-exit` kills 40 clients that hold
+healthy flush-capable descriptors while all 32 slots are occupied. Against the
+previous server none exited within five seconds and a live close never
+returned ([close-exit-before-arm.txt](../proof/close-exit-before-arm.txt)); a
+shell probe on the same build saw a new open block for 22 seconds.
+
+A close now waits at most one second in total for admission, its path lease
+and the operation mutex, at most 16 closes wait for admission at once, and the
+cancel monitor expires the deadline. On both architectures all 40 killed
+clients are reaped about one second after `SIGKILL`, a new open still receives
+`EAGAIN` while those closes are queued, and a live close under a persistent
+stall returns `EAGAIN` after one second with the descriptor closed
+([bounded-close.txt](../proof/bounded-close.txt)). Transient pressure still
+queues: the close-pressure regression continues to pass.

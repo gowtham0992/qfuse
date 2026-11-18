@@ -18,6 +18,7 @@
 #include <string.h>
 #include <time.h>
 #include "inflight_protocol.h"
+#include "gap_probe.h"
 struct outcome {
     _Atomic int done;
     int result, error;
@@ -26,9 +27,10 @@ struct outcome {
 struct state {
     struct outcome unrelated, priority, first, second;
     _Atomic uint64_t armed;
+    struct qf_gap_probe probe;
 };
 static struct state *state;
-static pid_t server, reader, other;
+static pid_t server, reader, other, prober;
 static int notice[2], release_hold[2];
 static char root[256], source[512], view[768];
 #define CHECK(x)                                                                                   \
@@ -62,6 +64,8 @@ static void timeout_test(int n)
         kill(reader, SIGKILL);
     if (other > 0)
         kill(other, SIGKILL);
+    if (prober > 0)
+        kill(prober, SIGKILL);
     _exit(124);
 }
 static void cleanup(void)
@@ -80,6 +84,11 @@ static void cleanup(void)
         kill(other, SIGKILL);
         waitpid(other, NULL, 0);
         other = 0;
+    }
+    if (prober > 0) {
+        kill(prober, SIGKILL);
+        waitpid(prober, NULL, 0);
+        prober = 0;
     }
     if (source[0])
         unlink(source);
@@ -179,6 +188,9 @@ int main(int argc, char **argv)
         struct timespec t = {0, 100000000};
         nanosleep(&t, NULL);
     }
+    prober = qf_gap_start(&state->probe);
+    CHECK(prober > 0);
+    qf_gap_measure(1);
     reader = fork();
     CHECK(reader >= 0);
     if (!reader) {
@@ -298,6 +310,8 @@ int main(int argc, char **argv)
         CHECK(state->second.result == 4096);
         puts("PASS late callback completion cannot reply to the client's next held request");
     }
+    qf_gap_measure(0);
+    qf_gap_report(stdout);
     CHECK(independent && high && interrupted && closed);
     if (reader) {
         CHECK(waitpid(reader, &status, 0) == reader && WIFEXITED(status) && !WEXITSTATUS(status));

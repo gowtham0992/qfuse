@@ -1,0 +1,14 @@
+Rebuilt bindfs on the bounded-close build
+Author-run, 2026-11-18 UTC, QNX 8.0 x86_64, four-CPU QEMU guest. bindfs 1.18.4 was rebuilt
+against the current static library, deployed, and run with test-bindfs. x86_64 only.
+
+Starting background filesystem at /data/qfuse-bind.dMZspB/view...
+/data/qfuse-bind.dMZspB/view: ready (pid 18968599)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+Stopped /data/qfuse-bind.dMZspB/view
+Starting background filesystem at /data/qfuse-bind.dMZspB/view...
+/data/qfuse-bind.dMZspB/view: ready (pid 18993175)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+Stopped /data/qfuse-bind.dMZspB/view
+PASS native bindfs: write-through, symlink/read, persistence, permission transformation, use_ino and remount
+rc=0

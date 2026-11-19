@@ -1,0 +1,42 @@
+[
+  {
+    "scene": "intro",
+    "caption": "QFuse runs existing Linux FUSE filesystems on QNX 8.0 as ordinary QNX resource managers, with no kernel module. Here SSHFS mounts a laptop's build folder on a QNX target: QNX 8.0 in QEMU, on four ARM cores.",
+    "say": "Q Fuse runs existing Linux FUSE filesystems on QNX 8 as ordinary QNX resource managers, with no kernel module. Here, S S H F S mounts a laptop's build folder on a QNX target: QNX 8, running in QEMU on four ARM cores."
+  },
+  {
+    "scene": "Build on the laptop, run on QNX",
+    "caption": "The laptop builds a QNX program into a shared folder. On QNX, qfuse-mount starts SSHFS in the background and waits until it is ready. The program runs straight from the mount; nothing was copied to the target.",
+    "say": "The laptop builds a QNX program into a shared folder. On QNX, Q Fuse mount starts S S H F S in the background, and waits until it is ready. The program runs straight from the mount. Nothing was copied to the target."
+  },
+  {
+    "scene": "Edit on the laptop, run the new build",
+    "caption": "Change one line on the laptop and rebuild. The next run on QNX picks up the new program through the same mount.",
+    "say": "Change one line on the laptop, and rebuild. The next run on QNX picks up the new program through the same mount."
+  },
+  {
+    "scene": "The filesystem is an ordinary QNX process",
+    "caption": "The filesystem is an ordinary QNX process: pidin lists SSHFS and its threads, with the QFuse library inside it acting as the resource manager. Status comes over a separate channel.",
+    "say": "The filesystem is an ordinary QNX process. pid in lists S S H F S and its threads, with the Q Fuse library inside it acting as the resource manager. Status comes over a separate channel."
+  },
+  {
+    "scene": "The remote server stalls",
+    "caption": "Now the SFTP server is paused, as if the network dropped. The reader gives up at its own two-second timeout instead of hanging. Status still answers, because management does not go through the mount, and a forced stop clears it.",
+    "say": "Now the S F T P server is paused, as if the network dropped. The reader gives up at its own two second timeout, instead of hanging. Status still answers, because management does not go through the mount. And a forced stop clears it."
+  },
+  {
+    "scene": "Server back: mount again and run",
+    "caption": "Resume the server, mount again, and the program runs.",
+    "say": "Resume the server, mount again, and the program runs."
+  },
+  {
+    "scene": "Tested natively: a held read cannot block other clients",
+    "caption": "The same behaviour is tested natively. One read is held inside the filesystem indefinitely; an unrelated directory still lists, a priority-50 client still gets its answer, and the held client returns at its kernel deadline, before the filesystem code finishes.",
+    "say": "The same behaviour is tested natively. One read is held inside the filesystem indefinitely. An unrelated directory still lists, a priority fifty client still gets its answer, and the held client returns at its kernel deadline, before the filesystem code finishes."
+  },
+  {
+    "scene": "outro",
+    "caption": "QFuse is experimental: a tested subset of the FUSE 3 API, root-managed mounts, verified in QEMU on x86 and ARM. Source, tests and evidence are on GitHub, and the build recipe is proposed to qnx-ports.",
+    "say": "Q Fuse is experimental: a tested subset of the FUSE 3 A P I, with root managed mounts, verified in QEMU on x86 and ARM. Source, tests and evidence are on GitHub, and the build recipe is proposed to QNX ports."
+  }
+]

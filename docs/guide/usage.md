@@ -33,6 +33,11 @@ Stop refuses live handles unless explicitly forced:
 qfuse-mount stop --force /data/laptop
 ```
 
+A program executed from the mount keeps the file open through the QNX loader
+for a moment after it exits, so a stop issued immediately afterwards can report
+busy; it succeeds about a second later. This is the loader's reference, not a
+leaked descriptor, and it also occurred with earlier builds.
+
 Force first requests shutdown and then can kill the identified process group if
 callbacks do not drain. It waits for process disappearance before reporting a
 forced stop. Forced termination can leave backing cleanup or writes incomplete.

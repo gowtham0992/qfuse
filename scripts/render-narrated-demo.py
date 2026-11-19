@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Render a recorded demo as a narrated, captioned MP4 (Pillow, ffmpeg, macOS say).
+
+Each scene of the recording (marked "=== title ===") is matched to a narration
+entry. The scene lasts as long as its narration; its real terminal output is
+replayed in real time, or compressed in time when it ran longer. Output text is
+never altered. Captions repeat the narration for viewers without sound.
+"""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import textwrap
+from PIL import Image, ImageDraw, ImageFont
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument('cast', type=Path)
+p.add_argument('narration', type=Path)
+p.add_argument('output', type=Path)
+p.add_argument('--voice', default='Samantha')
+p.add_argument('--rate', type=int, default=172)
+p.add_argument('--font', default='/System/Library/Fonts/Menlo.ttc')
+p.add_argument('--target-note', default='QNX 8.0 aarch64le in QEMU, four CPUs')
+a = p.parse_args()
+
+ANSI = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
+records = [json.loads(s) for s in a.cast.read_text().splitlines()]
+events = [(r[0], ANSI.sub('', r[2]).replace('\r', '')) for r in records[1:] if r[1] == 'o']
+narration = json.loads(a.narration.read_text())
+by_scene = {n['scene']: n for n in narration}
+
+# Locate scene markers in the output stream and assign every character a time.
+text, times = '', []
+for t, chunk in events:
+    text += chunk
+    times.extend([t] * len(chunk))
+marks = [(m.group(1), m.start(), m.end()) for m in re.finditer(r'=== (.*?) ===', text)]
+if not marks: raise SystemExit('No scene markers in the recording')
+missing = [title for title, _, _ in marks if title not in by_scene]
+if missing: raise SystemExit('No narration for scenes: ' + ', '.join(missing))
+end_time = events[-1][0]
+scenes = []
+for i, (title, start, body) in enumerate(marks):
+    stop = marks[i + 1][1] if i + 1 < len(marks) else len(text)
+    t0 = times[start]
+    t1 = times[stop - 1] if stop > start else t0
+    chars = [(times[k] - t0, text[k]) for k in range(body, stop)]
+    scenes.append({'title': title, 'span': max(t1 - t0, 0.01), 'chars': chars})
+
+work = Path(tempfile.mkdtemp(prefix='qfuse-narration.'))
+def speak(key, words):
+    clip = work / f'{len(list(work.iterdir()))}.aiff'
+    subprocess.run(['say', '-v', a.voice, '-r', str(a.rate), '-o', str(clip), words], check=True)
+    seconds = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'format=duration',
+                                             '-of', 'csv=p=0', str(clip)], text=True))
+    return clip, seconds
+
+timeline, clips, clock = [], [], 0.0
+def add(kind, entry, extra):
+    global clock
+    clip, seconds = speak(entry['scene'], entry['say'])
+    length = max(seconds + extra, 5.0)
+    clips.append((clip, clock + 0.4))
+    timeline.append({'kind': kind, 'start': clock, 'length': length, 'caption': entry['caption'], 'speech': seconds})
+    clock += length
+add('intro', by_scene['intro'], 1.4)
+for s in scenes:
+    entry = by_scene[s['title']]
+    add('scene', entry, 1.2)
+    item = timeline[-1]
+    item.update(s)
+    # Real time when it fits in 90% of the scene; otherwise compress to fit.
+    item['scale'] = min(1.0, 0.9 * item['length'] / s['span'])
+add('outro', by_scene['outro'], 2.5)
+duration = clock
+print(f'Total duration: {duration:.1f} s')
+if duration >= 179: raise SystemExit('Narrated video would reach three minutes; shorten the narration')
+
+width, height, fps = 1920, 1080, 15
+font = ImageFont.truetype(a.font, 24); small = ImageFont.truetype(a.font, 21)
+big = ImageFont.truetype(a.font, 44); caption_font = ImageFont.truetype(a.font, 27)
+INK, DIM, ACCENT, PANEL, EDGE, BG = '#eaf0f5', '#83a5bb', '#70e5cf', '#111c27', '#284152', '#0b1118'
+silent = work / 'video.mp4'
+encoder = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pixel_format', 'rgb24',
+    '-video_size', f'{width}x{height}', '-framerate', str(fps), '-i', '-', '-an', '-c:v', 'libx264',
+    '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', str(silent)], stdin=subprocess.PIPE)
+
+def line_color(line):
+    if line.startswith('QNX $'): return '#f2c879'
+    if line.startswith('laptop $'): return '#9fc8ff'
+    if line.startswith(('PASS', '+ ')): return ACCENT
+    if line.startswith(('FAIL', '- ')): return '#ff8a80'
+    return INK
+
+def draw_caption(draw, words):
+    lines = textwrap.wrap(words, width=96)
+    top = height - 70 - 40 * len(lines)
+    draw.rectangle((0, top - 18, width, height - 52), fill='#05090d')
+    for j, line in enumerate(lines):
+        draw.text((80, top + j * 40), line, font=caption_font, fill=INK)
+
+frames = int(duration * fps) + 1
+for frame in range(frames):
+    t = frame / fps
+    item = next(x for x in timeline if x['start'] <= t < x['start'] + x['length'] or x is timeline[-1])
+    picture = Image.new('RGB', (width, height), BG); draw = ImageDraw.Draw(picture)
+    draw.text((64, 36), 'QFuse', font=big, fill=INK)
+    draw.text((290, 54), 'Existing FUSE filesystems as native QNX 8.0 resource managers', font=small, fill=DIM)
+    draw.line((64, 110, width - 64, 110), fill=EDGE, width=2)
+    if item['kind'] == 'intro':
+        draw.text((96, 210), 'Mount a laptop folder on a QNX target.', font=big, fill=ACCENT)
+        for j, line in enumerate(['SSHFS 3.7.3, with a small QNX patch, built against QFuse',
+                                  'A QNX resource manager in an ordinary process',
+                                  'A stalled server cannot hang the target',
+                                  'Real terminal output from ' + a.target_note]):
+            draw.text((96, 330 + j * 64), line, font=font, fill=INK if j < 3 else DIM)
+    elif item['kind'] == 'outro':
+        draw.text((96, 210), 'github.com/gowtham0992/qfuse', font=big, fill=ACCENT)
+        for j, line in enumerate(['Experimental. Tested subset of the FUSE 3 high-level API.',
+                                  'Root-managed mounts. Verified in QEMU on x86_64 and aarch64le.',
+                                  'Build recipe proposed: qnx-ports/build-files pull request 334.',
+                                  'No performance, real-time or safety claim.']):
+            draw.text((96, 330 + j * 64), line, font=font, fill=INK if j < 3 else DIM)
+    else:
+        draw.text((64, 134), item['title'], font=font, fill=ACCENT)
+        elapsed = (t - item['start']) / item['scale']
+        shown = ''.join(c for at, c in item['chars'] if at <= elapsed).lstrip('\n')
+        lines = []
+        for line in shown.splitlines():
+            lines.extend(textwrap.wrap(line, width=110, replace_whitespace=False, drop_whitespace=False) or [''])
+        draw.rounded_rectangle((55, 182, width - 55, 818), radius=14, fill=PANEL, outline=EDGE, width=2)
+        for j, line in enumerate(lines[-19:]):
+            draw.text((80, 202 + j * 32), line, font=font, fill=line_color(line))
+    draw_caption(draw, item['caption'])
+    draw.text((64, height - 40), 'Actual terminal output; scene timing follows the narration. No performance claim.',
+              font=small, fill=DIM)
+    encoder.stdin.write(picture.tobytes())
+encoder.stdin.close()
+if encoder.wait(): raise SystemExit('Video encoder failed')
+
+inputs, filters = [], []
+for k, (clip, at) in enumerate(clips):
+    inputs += ['-i', str(clip)]
+    filters.append(f'[{k + 1}:a]adelay={int(at * 1000)}|{int(at * 1000)}[a{k}]')
+mix = ''.join(f'[a{k}]' for k in range(len(clips)))
+filters.append(f'{mix}amix=inputs={len(clips)}:normalize=0,apad[aout]')
+subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', str(silent)] + inputs +
+               ['-filter_complex', ';'.join(filters), '-map', '0:v', '-map', '[aout]', '-c:v', 'copy',
+                '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', str(a.output)], check=True)
+print(a.output.resolve())

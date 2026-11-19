@@ -182,19 +182,20 @@ and every deployed target file was checksum-matched to that build before testing
 The earlier SMP transcripts above retain their historical scope. Runs on the
 current core, each guest tested while the other was idle:
 
-- Complete native suites on [ARM](../proof/bounded-close-native-arm.txt) and
-  [x86](../proof/bounded-close-native-x86.txt): all 51 cases, the 5,000-file
-  copy/diff, stall, namespace and saturation gates, with scheduling-gap figures.
-- [Close gates and the close-exit regression](../proof/bounded-close.txt) on
-  both architectures.
-- [SSHFS read-only and writable checks](../proof/bounded-close-sshfs.txt) on
-  both architectures, including the wrong-host-key rejection and eight
-  concurrent namespace clients.
-- [Rebuilt bindfs](../proof/bounded-close-bindfs.txt) on x86 with the current
-  library.
+- Complete native suites on [ARM](../proof/current-native-arm.txt) and
+  [x86](../proof/current-native-x86.txt): all 51 cases, the 5,000-file
+  copy/diff, the limits and open edge-case test, stall, namespace and
+  saturation gates, with scheduling-gap figures.
+- [Limits and open edge cases](../proof/limits.txt) and
+  [close gates](../proof/bounded-close.txt) on both architectures.
+- [SSHFS read-only and writable checks](../proof/current-sshfs.txt) on both
+  architectures, including the wrong-host-key rejection and eight concurrent
+  namespace clients.
+- [Rebuilt bindfs](../proof/current-bindfs.txt) on x86 with the current library.
 
-Not repeated on the current core, and therefore still scoped to the previous
-core revision (`096aa6d`), which differs only in the close-wait bound:
+Not repeated on the current core, and therefore still scoped to earlier core
+revisions (`096aa6d` and before), which lack the close-wait bound and the
+limit fixes below:
 [native recipe/package verification](../proof/native-recipe-current.txt), the
 [optional enforcing service profile](security.md), the
 [listing measurements](measurement.md) and the live-share walkthrough. The
@@ -226,6 +227,21 @@ attributed to the emulator not scheduling guest CPUs. See
 and limits. This does not establish availability under host oversubscription,
 and no deadline was loosened: a late reply still fails, with the probe's
 figures printed beside it.
+
+## Limits and open edge cases
+
+An outside review found that the node index only freed paths after unlink, so
+after 8,192 distinct paths every new path failed with `ENFILE` until remount;
+that a directory too large to carry per-entry metadata failed to list at all;
+that a read-only open with `O_TRUNC` reached the truncate callback without
+write access; and that creating a mode 0444 file for writing failed and left
+the file behind. `test-limits` compares five open edge cases with the native
+filesystem, lists one directory of 8,392 entries with metadata requested,
+touches 8,392 distinct paths and then opens and creates new ones, and checks
+that a descriptor held across that churn keeps its data and inode. Against the
+previous server three of its five checks failed
+([limits-before-arm.txt](../proof/limits-before-arm.txt)); all five pass on
+both architectures now ([limits.txt](../proof/limits.txt)).
 
 ## Bounded close
 

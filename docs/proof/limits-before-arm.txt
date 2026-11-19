@@ -1,0 +1,31 @@
+Expected negative control: limits and open edge cases against the previous server.
+Author-run, QNX 8.0 aarch64le, four-CPU QEMU guest, 2026-11-19 UTC.
+Server: qfuse-inflight built from public revision a76f1d8 (cksum 370877031 315280).
+Test: test-limits (added after that revision), 36 s.
+
+read-only open with O_TRUNC by a reader: native opened=1 errno=0 wrote=0 exists=1 size=10 mode=644; mounted opened=0 errno=9 wrote=0 exists=1 size=10 mode=644
+read-only open with O_TRUNC by the owner: native opened=1 errno=0 wrote=0 exists=1 size=10 mode=644; mounted opened=0 errno=9 wrote=0 exists=1 size=10 mode=644
+creating a mode 0444 file for writing: native opened=1 errno=0 wrote=1 exists=1 size=1 mode=444; mounted opened=0 errno=13 wrote=0 exists=1 size=0 mode=444
+FAIL five open edge cases give the native result, errno, size and mode
+PASS a caller without write permission cannot truncate through the mount
+listed 0 of 8392 entries, errno=79
+FAIL a directory of 8,392 entries lists completely when metadata batching cannot fit
+reached 8185 of 8392 paths, first errno=23
+after the index filled: read new path ok=0 errno=23, create ok=0
+FAIL paths beyond the 8,192-entry node index remain reachable, and new files open and create
+PASS a descriptor held open across the churn keeps its data and inode identity
+
+errno 9 EBADF, 13 EACCES, 23 ENFILE, 79 EOVERFLOW.
+
+Causes, in the previous source:
+- Read-only open with O_TRUNC: the truncate callback ran on a read-only handle
+  (src/qnx_backend.c, io_open) and failed with EBADF; natively the open
+  succeeds and nothing is truncated. The truncate was not gated on write access,
+  so a filesystem that truncates by path could have truncated it.
+- Creating a mode 0444 file for writing: the new file's own mode was checked
+  against the creating open, which natively always gets the access it asked
+  for. The failed open also left the created file behind.
+- Large directory: attaching stat metadata to every entry overflowed the
+  1 MiB directory snapshot and the whole listing failed.
+- Node index: entries were only freed after unlink, so after 8,192 distinct
+  paths every new path failed until remount.

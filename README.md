@@ -133,12 +133,14 @@ execution from host-only checks and lists the exact qualifications.
 ## Measured small-file cost
 
 In one four-CPU ARM QNX QEMU/loopback lab run, `ls -lR` over 5,000 synthetic
-files took **91.834 s through SSHFS** and **0.507 s natively**.
-Opening and verifying all 5,000 files (485,000 bytes) took 95.400 s and
-2.632 s respectively. This demonstrates substantial small-file overhead
-in that emulated setup. It is one sample with unflushed caches, a Mac-backed
-SFTP share and no physical network; it is not a hardware benchmark or NFS
-comparison. [Method, environment and raw results](docs/guide/measurement.md).
+files took **23.0 s through SSHFS** and **0.5 s natively**, after directory
+listings began carrying file metadata (91.8 s before that change).
+Opening and verifying all 5,000 files (485,000 bytes) took 92.2 s and
+2.6 s respectively. Small files are expensive over SSHFS: each open still costs
+several SFTP round trips. Each figure is one sample with unflushed caches, a
+Mac-backed SFTP share and no physical network; it is not a hardware benchmark or
+NFS comparison, and it predates the most recent core changes.
+[Method, environment and raw results](docs/guide/measurement.md).
 
 ## How it works
 

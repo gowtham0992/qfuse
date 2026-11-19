@@ -1,17 +1,17 @@
-Bounded close: regression and related close gates on the fixed build
-Author-run, 2026-11-18 UTC, four-CPU QNX 8.0 QEMU guests, one guest at a time.
-Extracted from bounded-close-native-arm.txt and bounded-close-native-x86.txt.
+Bounded close: regression and related close gates on the current core
+Author-run, 2026-11-19 UTC, four-CPU QNX 8.0 QEMU guests, one guest at a time.
+Extracted from current-native-arm.txt and current-native-x86.txt.
 The matching negative control is close-exit-before-arm.txt.
 
 aarch64le: test-stall-load --close-exit
 PASS saturated mount answers a new open with EAGAIN while exit closes are queued
 PASS 40 of 40 killed clients holding healthy descriptors exited while admission stayed saturated
-INFO killed clients were reaped 1084 ms after SIGKILL
+INFO killed clients were reaped 1076 ms after SIGKILL
 PASS healthy close under a persistent stall returns EAGAIN within the close bound, descriptor closed
-INFO live close returned -1 errno=11 after 1012 ms
+INFO live close returned -1 errno=11 after 1003 ms
 PASS all 32 read/open waits return EINTR before callback release, within the functional deadline
-INFO worst client lateness after its deadline: 47 ms
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 8 ms at priority 60, 8 ms at default priority
+INFO worst client lateness after its deadline: 22 ms
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 10 ms at priority 60, 10 ms at default priority
 PASS cancelled-waiter regression: unrelated file works at priority 10 before callback release
 PASS cancelled-waiter regression: unrelated file works at priority 50 before callback release
 PASS cancelled workers leave mutex waits without entering another held callback
@@ -33,12 +33,12 @@ PASS close pressure: flush-capable healthy close succeeds after admission become
 x86_64: test-stall-load --close-exit
 PASS saturated mount answers a new open with EAGAIN while exit closes are queued
 PASS 40 of 40 killed clients holding healthy descriptors exited while admission stayed saturated
-INFO killed clients were reaped 1071 ms after SIGKILL
+INFO killed clients were reaped 1045 ms after SIGKILL
 PASS healthy close under a persistent stall returns EAGAIN within the close bound, descriptor closed
-INFO live close returned -1 errno=11 after 1004 ms
+INFO live close returned -1 errno=11 after 1003 ms
 PASS all 32 read/open waits return EINTR before callback release, within the functional deadline
-INFO worst client lateness after its deadline: 23 ms
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 5 ms at priority 60, 8 ms at default priority
+INFO worst client lateness after its deadline: 10 ms
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 6 ms at priority 60, 7 ms at default priority
 PASS cancelled-waiter regression: unrelated file works at priority 10 before callback release
 PASS cancelled-waiter regression: unrelated file works at priority 50 before callback release
 PASS cancelled workers leave mutex waits without entering another held callback

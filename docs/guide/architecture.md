@@ -62,7 +62,9 @@ operation unwinds. Ordinary synchronous flush errors remain visible. Shared back
 locks and remote transports remain possible sources of blocking.
 
 The SDK retains live message bindings. Physical OCB references also pin namespace
-nodes against garbage collection. Final releases are published only after the
+nodes against garbage collection, as does an open or rename in progress while it
+runs callbacks without the state mutex. When the 8,192-entry node index is full,
+unpinned idle nodes are dropped, removed paths first. Final releases are published only after the
 SDK dispatcher unwinds, then processed by a dedicated cleanup worker. It tries
 queued paths without blocking, skipping namespace-conflicted jobs so unrelated
 releases can complete. Queue arrivals and namespace changes wake it through a

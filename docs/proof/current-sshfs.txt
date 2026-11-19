@@ -1,5 +1,5 @@
-SSHFS on the bounded-close build
-Author-run, 2026-11-18 UTC, four-CPU QNX 8.0 QEMU guests, one guest at a time.
+SSHFS on the current core
+Author-run, 2026-11-19 UTC, four-CPU QNX 8.0 QEMU guests, one guest at a time.
 Read-only and writable synthetic SFTP fixtures were started separately on the container
 loopback and stopped afterwards. Result lines only; the wrong-host-key run is the expected
 negative connection check. Commands: run-conformance.sh --readonly-sshfs, --writable-sshfs.

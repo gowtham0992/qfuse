@@ -714,8 +714,11 @@ static int io_rename(resmgr_context_t *ctp, io_rename_t *msg, iofunc_attr_t *han
                 break;
             }
             snprintf(paths[i], size, "%s%s", to, n->path + len);
+            /* The rename callback runs without the state lock. */
+            n->pins++;
             i++;
         }
+    size_t held = i;
     struct hidden_change hidden = {0};
     if (!e)
         e = hide_open(&r, to, &hidden);
@@ -742,6 +745,8 @@ static int io_rename(resmgr_context_t *ctp, io_rename_t *msg, iofunc_attr_t *han
     /* Rehash existing stable nodes: open handles keep their node identity. */
     if (!e)
         rehash_nodes();
+    for (i = 0; i < held; i++)
+        nodes[i]->pins--;
     for (i = 0; i < count; i++)
         free(paths[i]);
     free(paths);

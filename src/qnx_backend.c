@@ -39,7 +39,8 @@ struct node {
     char *path;
     int retired;
     int hidden;
-    unsigned opens, physical_ocbs;
+    /* pins: holders that keep this node across a released state lock. */
+    unsigned opens, physical_ocbs, pins;
     pthread_mutex_t operation_mutex;
     struct node *next;
     struct node *hash_next;
@@ -150,6 +151,29 @@ static void update_attr(iofunc_attr_t *a, const struct stat *st)
 
 static void rehash_nodes(void);
 
+/* Free idle nodes from the index. Open, mapped, hidden and pinned nodes stay,
+ * as does the root, whose attributes are the resource manager's attach handle.
+ * Without use_ino a recycled path receives a new inode number when it is next
+ * looked up; identity is only guaranteed while a node is retained. */
+static void evict_nodes(int retired_only, size_t keep_newest)
+{
+    struct node **link = &server.nodes;
+    size_t position = 0;
+    while (*link) {
+        struct node *old = *link;
+        int idle = !old->hidden && !old->opens && !old->attr.count && !old->physical_ocbs &&
+                   !old->pins && strcmp(old->path, "/");
+        if (idle && position >= keep_newest && (old->retired || !retired_only)) {
+            *link = old->next;
+            pthread_mutex_destroy(&old->operation_mutex);
+            free(old->path);
+            free(old);
+            server.node_count--;
+        } else
+            link = &old->next;
+        position++;
+    }
+}
 static struct node *node_for(const char *path, const struct stat *st)
 {
     unsigned hash = 2166136261u;
@@ -164,19 +188,13 @@ static struct node *node_for(const char *path, const struct stat *st)
         }
     }
     if (server.node_count == NODE_LIMIT) {
-        struct node **link = &server.nodes;
-        while (*link) {
-            struct node *old = *link;
-            if (old->retired && !old->hidden && !old->opens && !old->attr.count &&
-                !old->physical_ocbs) {
-                *link = old->next;
-                pthread_mutex_destroy(&old->operation_mutex);
-                free(old->path);
-                free(old);
-                server.node_count--;
-            } else
-                link = &old->next;
-        }
+        /* The list is newest first. Prefer removed paths, then the older half
+         * of idle paths, and only then every idle path. */
+        evict_nodes(1, 0);
+        if (server.node_count == NODE_LIMIT)
+            evict_nodes(0, NODE_LIMIT / 2);
+        if (server.node_count == NODE_LIMIT)
+            evict_nodes(0, 0);
         rehash_nodes();
         if (server.node_count == NODE_LIMIT) {
             errno = ENFILE;
@@ -386,6 +404,15 @@ static void stop_release_worker(pthread_t worker)
 
 #include "qnx_mutations.inc"
 
+/* An open that created its file and then failed must not leave the file. A
+ * cancelled request only releases it: its client has stopped waiting, and no
+ * further callback is started on its behalf. */
+static void abandon_created(struct qf_request *r, const char *path, struct fuse_file_info *fi)
+{
+    qf_release(r, path, fi);
+    if (!request_cancelled())
+        qf_unlink(r, path);
+}
 static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle, void *extra)
 {
     (void)handle;
@@ -404,7 +431,7 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         return EINVAL;
     struct qf_request r;
     struct _client_info *info = NULL;
-    struct node *operation_node = NULL;
+    struct node *operation_node = NULL, *pinned = NULL;
     int error = request(ctp, msg->connect.ioflag, &r, &info);
     if (error)
         return error;
@@ -449,7 +476,7 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
     if (result < 0) {
         error = -result;
         if (created)
-            qf_release(&r, path, &created_fi);
+            abandon_created(&r, path, &created_fi);
         goto done;
     }
     if (S_ISLNK(st.st_mode) && (msg->connect.mode & S_IFMT) != S_IFLNK &&
@@ -470,9 +497,12 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
     if (!n) {
         error = errno;
         if (created)
-            qf_release(&r, path, &created_fi);
+            abandon_created(&r, path, &created_fi);
         goto done;
     }
+    /* The state lock is released while waiting and inside callbacks below. */
+    pinned = n;
+    n->pins++;
     unsigned depth = state_drop();
     waiting_begin();
     int operation_error = operation_lock(&n->operation_mutex);
@@ -483,28 +513,36 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
     if (operation_error || request_cancelled()) {
         error = operation_error ? operation_error : ECANCELED;
         if (created)
-            qf_release(&r, path, &created_fi);
+            abandon_created(&r, path, &created_fi);
         goto done;
     }
     result = qf_getattr(&r, path, &st, created ? &created_fi : NULL);
     if (result < 0) {
         error = -result;
+        if (created)
+            abandon_created(&r, path, &created_fi);
         goto done;
     }
     update_attr(&n->attr, &st);
     io_open_t checked = *msg;
     checked.connect.ioflag &= ~(O_CREAT | O_EXCL | O_TRUNC);
+    /* The open that creates a file receives the access it asked for whatever
+     * mode it gave the file, as on the native filesystem. */
+    mode_t stored_mode = n->attr.mode;
+    if (created)
+        n->attr.mode |= S_IRUSR | S_IWUSR;
     error = iofunc_open(ctp, &checked, &n->attr, NULL, info);
+    n->attr.mode = stored_mode;
     if (error) {
         if (created)
-            qf_release(&r, path, &created_fi);
+            abandon_created(&r, path, &created_fi);
         goto done;
     }
     struct open_file *f = (struct open_file *)allocate_ocb(ctp, &n->attr);
     if (!f) {
         error = ENOMEM;
         if (created)
-            qf_release(&r, path, &created_fi);
+            abandon_created(&r, path, &created_fi);
         goto done;
     }
     f->opener = r;
@@ -520,7 +558,10 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
     else
         result = S_ISDIR(st.st_mode) ? qf_opendir(&r, path, &f->handle->fi)
                                      : qf_open(&r, path, &f->handle->fi);
-    if (!result && !created && (msg->connect.ioflag & O_TRUNC) && S_ISREG(st.st_mode)) {
+    /* Truncation needs write access, which iofunc_open() has just checked.
+     * A read-only open with O_TRUNC succeeds without truncating, as natively. */
+    if (!result && !created && (msg->connect.ioflag & O_TRUNC) &&
+        (msg->connect.ioflag & _IO_FLAG_WR) && S_ISREG(st.st_mode)) {
         result = qf_truncate(&r, path, 0, &f->handle->fi);
         if (result < 0)
             qf_release(&r, path, &f->handle->fi);
@@ -543,6 +584,8 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
 done:
     if (operation_node)
         pthread_mutex_unlock(&operation_node->operation_mutex);
+    if (pinned)
+        pinned->pins--;
     iofunc_client_info_ext_free(&info);
     return error;
 }
@@ -554,6 +597,20 @@ struct directory_builder {
     int error, give_stat;
     resmgr_context_t *context;
 };
+static void strip_directory_extras(struct open_file *f)
+{
+    size_t in = 0, out = 0;
+    while (in < f->entries_size) {
+        struct dirent *entry = (struct dirent *)(f->entries + in);
+        size_t whole = entry->d_reclen;
+        size_t plain = (dirent_calc_reclen(entry->d_namelen + 1) + 7u) & ~(size_t)7;
+        memmove(f->entries + out, entry, plain);
+        ((struct dirent *)(f->entries + out))->d_reclen = plain;
+        in += whole;
+        out += plain;
+    }
+    f->entries_size = out;
+}
 static int collect_body(void *data, const char *name, const struct stat *st, off_t cookie,
                         enum fuse_fill_dir_flags flags)
 {
@@ -613,6 +670,14 @@ static int collect_body(void *data, const char *name, const struct stat *st, off
     size_t plain_size = (dirent_calc_reclen(length + 1) + 7u) & ~(size_t)7;
     int extra = b->give_stat && complete;
     size_t size = plain_size + (extra ? sizeof(struct dirent_extra_stat) : 0);
+    if (extra && size > DIRECTORY_LIMIT - b->file->entries_size) {
+        /* Batched metadata is an optimization. A large directory keeps its
+         * complete listing and gives up the metadata instead. */
+        strip_directory_extras(b->file);
+        b->give_stat = 0;
+        extra = 0;
+        size = plain_size;
+    }
     if (size > DIRECTORY_LIMIT - b->file->entries_size) {
         b->error = EOVERFLOW;
         return 1;

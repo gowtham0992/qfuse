@@ -18,7 +18,13 @@ boards and independent developer reproduction require their own verification.
 
 The default profile admits 32 ordinary requests, retains at most 1,024 physical
 OCBs including deferred cleanup, indexes at most 8,192 namespace nodes, limits a
-directory snapshot to 1 MiB and individual data messages to 64 KiB. Larger client
+directory snapshot to 1 MiB and individual data messages to 64 KiB. When the
+node index is full, idle entries (no open, mapped or in-progress use) are
+dropped, removed paths first and then the least recently added; without
+`use_ino`, a dropped path receives a new inode number when it is next looked up,
+so inode identity is stable only while a file is held open. A directory too large
+for its snapshot to carry per-entry metadata is listed without that metadata and
+clients fall back to individual `stat` calls. Larger client
 transfers use normal partial I/O. Admission exhaustion returns `EAGAIN`. New opens fail when the physical
 OCB budget is exhausted. The request pool can grow to 64 threads. Admitted
 requests use at most 32 and queued closes at most 16, leaving receivers for

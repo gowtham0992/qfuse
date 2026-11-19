@@ -31,7 +31,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: gowtham0992/qfuse
-          ref: 096aa6d1a53f41ddbad2425ffb86b3a76435d665
+          ref: a77dd34d58c02bc1d72a60464b5b31319f970486
           path: qfuse
           persist-credentials: false
       - name: Compile, stage, and verify installed package

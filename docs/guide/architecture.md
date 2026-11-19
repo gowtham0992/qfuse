@@ -73,6 +73,24 @@ race. A release callback cannot consume the request's old receive ID or hold an
 IPC receiver. A foreign release callback that itself fails to return still
 retains the cleanup worker; process-level recovery remains the boundary.
 
+## Opens without a filesystem handle
+
+QNX delivers `stat`, `lstat`, `chmod`, `chown`, `utime` and similar calls as a
+connect message combined with the I/O message, and `access` as an
+`O_PERMCHECK` open. When an open requests no read, write or execute access, or
+is a permission check, QFuse checks permissions natively and does not call the
+filesystem's `open`; the handle is marked unopened, so no `release`, `flush` or
+`fsync` follows, and read, write and truncate on it fail with `EBADF`.
+Attribute callbacks receive no file handle for such a descriptor.
+
+An open reads attributes before taking the file's operation lock, to resolve
+the path, and previously read them again under the lock. A global operation
+epoch now advances whenever any operation lock is released or a deferred
+release runs; the second read happens only if the epoch moved, or the file was
+just created. A path lease already excludes concurrent rename and unlink of the
+path. The attributes fetched under the lock are reused by a `stat` combined
+with the same open.
+
 ## Cancellation and deadlines
 
 The connect and I/O unblock handlers check `MsgInfo()` and the kernel's pending

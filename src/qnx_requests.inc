@@ -10,6 +10,17 @@ static unsigned pool_serial;
 static _Thread_local unsigned namespace_depth;
 static _Thread_local int namespace_exclusive;
 static _Thread_local struct node *operation_owner;
+/* Node whose attributes this request already fetched under its operation lock. */
+static _Thread_local struct node *fresh_attr;
+/* Advances whenever any per-file operation lock is released or a deferred
+ * flush/release runs: the points after which a file's attributes may differ.
+ * An unchanged value proves that attributes read earlier are still current. */
+static _Atomic uint64_t operation_epoch;
+static void operation_unlock(pthread_mutex_t *mutex)
+{
+    atomic_fetch_add(&operation_epoch, 1);
+    pthread_mutex_unlock(mutex);
+}
 #define REQUEST_LIMIT 32
 #define OCB_LIMIT 1024
 /* A close may queue briefly for a flush callback, but it must never trap its
@@ -392,7 +403,7 @@ static int operation_lock(pthread_mutex_t *mutex)
         e = pthread_mutex_clocklock(mutex, CLOCK_MONOTONIC, &deadline);
     }
     if (!e && operation_abandoned()) {
-        pthread_mutex_unlock(mutex);
+        operation_unlock(mutex);
         return ECANCELED;
     }
     return e;
@@ -414,7 +425,7 @@ static int lock_ocb(resmgr_context_t *c, void *v, iofunc_ocb_t *o)
     if (!e) {
         e = iofunc_lock_ocb_default(c, v, o);
         if (e && operation_owner) {
-            pthread_mutex_unlock(&n->operation_mutex);
+            operation_unlock(&n->operation_mutex);
             operation_owner = NULL;
         }
     }
@@ -427,7 +438,7 @@ static int unlock_ocb(resmgr_context_t *c, void *v, iofunc_ocb_t *o)
 {
     int e = iofunc_unlock_ocb_default(c, v, o);
     if (operation_owner) {
-        pthread_mutex_unlock(&operation_owner->operation_mutex);
+        operation_unlock(&operation_owner->operation_mutex);
         operation_owner = NULL;
     }
     state_unlock();

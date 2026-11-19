@@ -230,6 +230,13 @@ static struct node *node_for(const char *path, const struct stat *st)
     return n;
 }
 
+/* getattr-style callbacks receive a file handle only for an opened regular
+ * file. Directory handles belong to readdir/releasedir, and a descriptor opened
+ * without read, write or execute access never called the filesystem's open. */
+static struct fuse_file_info *file_info(struct open_file *f)
+{
+    return S_ISREG(f->node->attr.mode) && f->handle->opened ? &f->handle->fi : NULL;
+}
 static iofunc_ocb_t *allocate_ocb(resmgr_context_t *ctp, iofunc_attr_t *attr)
 {
     (void)ctp;
@@ -273,6 +280,7 @@ static void free_ocb_actual(iofunc_ocb_t *base)
                 qf_releasedir(&f->opener, f->node->path, &f->handle->fi);
             else
                 qf_release(&f->opener, f->node->path, &f->handle->fi);
+            atomic_fetch_add(&operation_epoch, 1);
         }
         free(f->handle);
     }
@@ -448,6 +456,7 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         error = EROFS;
         goto done;
     }
+    uint64_t epoch = atomic_load(&operation_epoch);
     int result = qf_getattr(&r, path, &st, NULL);
     int created = 0;
     struct fuse_file_info created_fi = {0};
@@ -516,7 +525,10 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
             abandon_created(&r, path, &created_fi);
         goto done;
     }
-    result = qf_getattr(&r, path, &st, created ? &created_fi : NULL);
+    /* Re-read attributes under the lock only if a file operation may have
+     * completed since the first read. A path lease keeps rename and unlink away. */
+    if (created || atomic_load(&operation_epoch) != epoch)
+        result = qf_getattr(&r, path, &st, created ? &created_fi : NULL);
     if (result < 0) {
         error = -result;
         if (created)
@@ -524,6 +536,7 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         goto done;
     }
     update_attr(&n->attr, &st);
+    fresh_attr = n;
     io_open_t checked = *msg;
     checked.connect.ioflag &= ~(O_CREAT | O_EXCL | O_TRUNC);
     /* The open that creates a file receives the access it asked for whatever
@@ -550,10 +563,17 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
     f->handle->fi.flags =
         (msg->connect.ioflag & ~O_ACCMODE) |
         ((access_mode & _IO_FLAG_EX) ? O_RDONLY : (access_mode ? access_mode - 1 : O_RDONLY));
+    /* stat, lstat, chmod, chown and utime arrive as opens that request no
+     * access, and access() as an O_PERMCHECK open. Neither needs a filesystem
+     * handle: skipping open and release saves two callbacks, which are network
+     * round trips for SSHFS. I/O on such a descriptor is refused below. */
+    int handle_free =
+        !created && (!(msg->connect.ioflag & (_IO_FLAG_RD | _IO_FLAG_WR | _IO_FLAG_EX)) ||
+                     (msg->connect.ioflag & O_PERMCHECK));
     if (created) {
         f->handle->fi = created_fi;
         result = 0;
-    } else if (S_ISLNK(st.st_mode))
+    } else if (S_ISLNK(st.st_mode) || handle_free)
         result = 0;
     else
         result = S_ISDIR(st.st_mode) ? qf_opendir(&r, path, &f->handle->fi)
@@ -573,7 +593,7 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         free_ocb(&f->base);
         goto done;
     }
-    f->handle->opened = !S_ISLNK(st.st_mode);
+    f->handle->opened = !S_ISLNK(st.st_mode) && !handle_free;
     error = iofunc_ocb_attach(ctp, msg, &f->base, &n->attr, NULL);
     if (!error) {
         n->opens++;
@@ -583,7 +603,7 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         free_ocb(&f->base);
 done:
     if (operation_node)
-        pthread_mutex_unlock(&operation_node->operation_mutex);
+        operation_unlock(&operation_node->operation_mutex);
     if (pinned)
         pinned->pins--;
     iofunc_client_info_ext_free(&info);
@@ -752,6 +772,8 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *base)
                 checked.ioflag);
     if (error)
         return error;
+    if (!f->handle->opened)
+        return EBADF;
     unsigned xtype = msg->i.xtype & _IO_XTYPE_MASK;
     off_t offset = base->offset;
     if (xtype == _IO_XTYPE_OFFSET) {
@@ -874,9 +896,27 @@ static int io_stat(resmgr_context_t *ctp, io_stat_t *msg, iofunc_ocb_t *base)
     if (error)
         return error;
     struct stat st;
-    /* getattr's handle is a file handle; opendir handles belong only to
-       readdir/releasedir. SSHFS uses different types for these handles. */
-    int result = qf_getattr(&r, n->path, &st, !S_ISREG(base->attr->mode) ? NULL : &f->handle->fi);
+    int result = 0;
+    if (fresh_attr == n) {
+        /* The open in this same combined message fetched these attributes
+         * under the file's operation lock moments ago. */
+        fresh_attr = NULL;
+        iofunc_attr_t *a = &n->attr;
+        memset(&st, 0, sizeof(st));
+        st.st_mode = a->mode;
+        st.st_uid = a->uid;
+        st.st_gid = a->gid;
+        st.st_size = a->nbytes;
+        st.st_nlink = a->nlink;
+        st.st_ino = a->inode;
+        st.st_atime = a->atime;
+        st.st_mtime = a->mtime;
+        st.st_ctime = a->ctime;
+        st.st_atim.tv_nsec = a->atime_ns;
+        st.st_mtim.tv_nsec = a->mtime_ns;
+        st.st_ctim.tv_nsec = a->ctime_ns;
+    } else
+        result = qf_getattr(&r, n->path, &st, file_info(f));
     if (result < 0)
         error = -result;
     else {

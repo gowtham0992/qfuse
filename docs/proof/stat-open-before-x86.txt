@@ -1,0 +1,17 @@
+Expected negative control: metadata operations against the previous core.
+Author-run, QNX 8.0 x86_64, four-CPU QEMU guest, 2026-11-19 UTC.
+Fixture: qfuse-inflight built from the current tests with the core sources of
+public revision 50c69d8 (src/ stashed to HEAD for the build). Test: test-limits.
+
+metadata ok=1 logged bytes=190; read ok=1 logged=1
+FAIL stat, lstat, access and chmod need no filesystem open; a read still opens
+PASS five open edge cases give the native result, errno, size and mode
+PASS a caller without write permission cannot truncate through the mount
+PASS a directory of 8,392 entries lists completely when metadata batching cannot fit
+PASS paths beyond the 8,192-entry node index remain reachable, and new files open and create
+PASS a descriptor held open across the churn keeps its data and inode identity
+
+The 190 logged bytes are five calls to the filesystem's open callback for
+stat, lstat, access, chmod and the final stat on one file. The first fixed
+build still logged one (access); access arrives as an O_PERMCHECK open with
+read access requested, which is now also handled without a filesystem handle.

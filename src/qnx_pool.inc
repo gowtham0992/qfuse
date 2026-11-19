@@ -79,6 +79,7 @@ static int pool_handler(dispatch_context_t *ctp)
     pending = &r;
     pthread_mutex_unlock(&pending_mutex);
     current_request = &r;
+    fresh_attr = NULL;
     int e = 0;
     if (!control && c->msg->type == _IO_CONNECT)
         e = namespace_connect(c);
@@ -104,6 +105,7 @@ static int pool_handler(dispatch_context_t *ctp)
         pthread_cond_broadcast(&payload_ready);
     pthread_mutex_unlock(&pending_mutex);
     current_request = NULL;
+    fresh_attr = NULL;
     drain_closed_ocbs();
     namespace_leave();
     return result;

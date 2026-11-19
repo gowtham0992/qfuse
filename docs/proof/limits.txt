@@ -1,9 +1,10 @@
-Limits and open edge cases on the current core
+Limits, open edge cases and handle-free metadata opens on the current core
 Author-run, 2026-11-19 UTC, four-CPU QNX 8.0 QEMU guests, one guest at a time.
-Extracted from current-native-arm.txt and current-native-x86.txt. The matching negative
-control is limits-before-arm.txt.
+Extracted from current-native-arm.txt and current-native-x86.txt. Negative controls:
+limits-before-arm.txt and stat-open-before-x86.txt.
 
 aarch64le:
+PASS stat, lstat, access and chmod need no filesystem open; a read still opens
 PASS five open edge cases give the native result, errno, size and mode
 PASS a caller without write permission cannot truncate through the mount
 PASS a directory of 8,392 entries lists completely when metadata batching cannot fit
@@ -11,6 +12,7 @@ PASS paths beyond the 8,192-entry node index remain reachable, and new files ope
 PASS a descriptor held open across the churn keeps its data and inode identity
 
 x86_64:
+PASS stat, lstat, access and chmod need no filesystem open; a read still opens
 PASS five open edge cases give the native result, errno, size and mode
 PASS a caller without write permission cannot truncate through the mount
 PASS a directory of 8,392 entries lists completely when metadata batching cannot fit

@@ -1,13 +1,14 @@
 Complete native suite on the current core (aarch64le)
 Author-run, 2026-11-19 UTC. QNX 8.0 aarch64le, four-CPU QEMU guest (multi-threaded TCG),
-existing private SDK/runtime. Binaries were rebuilt from the working tree recorded in
-core-builds.json and deployed by deploy-completion-tests.sh before the run. No physical
-board and no outside-user result. Commands: run-conformance.sh --full, --namespace,
---saturation, run one guest at a time with the other guest idle.
+existing private SDK/runtime. Binaries were built from the working tree recorded in
+core-builds.json and deployed by deploy-completion-tests.sh; every deployed file was
+checksum-matched to that build. No physical board and no outside-user result.
+Commands: run-conformance.sh --full, --namespace, --saturation, one guest at a time
+with the other guest idle.
 
-##### aarch64le 2026-11-19T00:29:52Z
-CPU:AARCH64 Release:8.0.0  FreeMem:342MB/512MB BootTime:Nov 19 00:20:21 UTC 2026
-Processes: 21, Threads: 130
+##### aarch64le 2026-11-19T01:10:29Z
+CPU:AARCH64 Release:8.0.0  FreeMem:334MB/512MB BootTime:Nov 19 00:20:21 UTC 2026
+Processes: 21, Threads: 149
 Processor1: 1092604016 Cortex-A57 0MHz FPU 
 Processor2: 1092604016 Cortex-A57 0MHz FPU 
 Processor3: 1092604016 Cortex-A57 0MHz FPU 
@@ -71,7 +72,7 @@ PASS unrelated path completes while read remains held
 PASS priority-50 directory listing completes while read remains held
 PASS held client returns EINTR before callback release
 PASS late callback completion cannot reply to the client's next held request
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 5 ms at priority 60, 6 ms at default priority
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 2 ms at priority 60, 4 ms at default priority
 PASS held-callback isolation and client interruption
 QFuse: mounted /qfuse-stall (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
@@ -89,7 +90,7 @@ PASS unrelated path completes while read remains held
 PASS priority-50 directory listing completes while read remains held
 PASS held client returns EINTR before callback release
 PASS cancelled client closes and exits before callback release
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 2 ms at priority 60, 4 ms at default priority
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 2 ms at priority 60, 2 ms at default priority
 PASS held-callback isolation and client interruption
 QFuse: mounted /qfuse-stall (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
@@ -191,6 +192,7 @@ QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operat
 PASS concurrent clients: 8 processes appended 128 intact unique records through the four-worker resource manager
 QFuse: mounted /qfuse-limits (read-write, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
+PASS stat, lstat, access and chmod need no filesystem open; a read still opens
 PASS five open edge cases give the native result, errno, size and mode
 PASS a caller without write permission cannot truncate through the mount
 PASS a directory of 8,392 entries lists completely when metadata batching cannot fit
@@ -201,15 +203,15 @@ QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operat
 PASS native priority inheritance: client priority 20 reached the callback unchanged, with authenticated caller PID
 PASS native priority inheritance: client priority 30 reached the callback unchanged, with authenticated caller PID
      pid tid name                         prio STATE          Blocked                     
- 2465813   1 data/qfuse/qfuse-priority     10r SIGWAITINFO                                
- 2465813   2 data/qfuse/qfuse-priority     10r RECEIVE        2                           
- 2465813   3 data/qfuse/qfuse-priority     10r NANOSLEEP                                  
- 2465813   4 data/qfuse/qfuse-priority     10r CONDVAR        (0x4f423d1020)              
- 2465813   5 data/qfuse/qfuse-priority     10r RECEIVE        1                           
- 2465813   6 data/qfuse/qfuse-priority     10r RECEIVE        1                           
- 2465813   7 data/qfuse/qfuse-priority     10r RECEIVE        1                           
- 2465813   8 data/qfuse/qfuse-priority     30r REPLY          122889                      
- 2465813  10 data/qfuse/qfuse-priority     30r RECEIVE        1                           
+ 7135253   1 data/qfuse/qfuse-priority     10r SIGWAITINFO                                
+ 7135253   2 data/qfuse/qfuse-priority     10r RECEIVE        2                           
+ 7135253   3 data/qfuse/qfuse-priority     10r NANOSLEEP                                  
+ 7135253   4 data/qfuse/qfuse-priority     10r CONDVAR        (0x1458d1a020)              
+ 7135253   5 data/qfuse/qfuse-priority     10r RECEIVE        1                           
+ 7135253   6 data/qfuse/qfuse-priority     10r RECEIVE        1                           
+ 7135253   7 data/qfuse/qfuse-priority     10r RECEIVE        1                           
+ 7135253   8 data/qfuse/qfuse-priority     30r REPLY          122889                      
+ 7135253   9 data/qfuse/qfuse-priority     30r RECEIVE        1                           
 PASS QNX IPC priority and callback context evidence
 QFuse: mounted /qfuse-lifecycle (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
@@ -230,7 +232,7 @@ PASS recovery: remounted after daemon death and executed the same binary
 QFuse: mounted /qfuse-inflight (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
      pid tid STATE          Blocked                     
- 2646038   1 REPLY          2641941                     
+ 7315478   1 REPLY          7311381                     
 PASS in-flight precondition: real copier is kernel REPLY-blocked inside the held passthrough read
 PASS strict death deadline: error returned from the already-blocked read before the required deadline; partial copy rejected
 QFuse: mounted /qfuse-inflight (read-only, dispatch pending)
@@ -320,8 +322,8 @@ QFuse: mounted /qfuse-load (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
 PASS saturation precondition: all 32 admitted read clients are kernel REPLY-blocked while one callback is held
 PASS all 32 read waits return ETIMEDOUT before callback release, within the functional deadline
-INFO worst client lateness after its deadline: 17 ms
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 68 ms at priority 60, 70 ms at default priority
+INFO worst client lateness after its deadline: 24 ms
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 31 ms at priority 60, 31 ms at default priority
 PASS cancelled-waiter regression: unrelated file works at priority 10 before callback release
 PASS cancelled-waiter regression: unrelated file works at priority 50 before callback release
 PASS cancelled workers leave mutex waits without entering another held callback
@@ -329,8 +331,8 @@ QFuse: mounted /qfuse-load (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
 PASS saturation precondition: all 32 admitted read clients are kernel REPLY-blocked while one callback is held
 PASS all 32 read/open waits return EINTR before callback release, within the functional deadline
-INFO worst client lateness after its deadline: 47 ms
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 3 ms at priority 60, 4 ms at default priority
+INFO worst client lateness after its deadline: 22 ms
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 2 ms at priority 60, 2 ms at default priority
 PASS cancelled-waiter regression: unrelated file works at priority 10 before callback release
 PASS cancelled-waiter regression: unrelated file works at priority 50 before callback release
 PASS cancelled workers leave mutex waits without entering another held callback
@@ -339,7 +341,7 @@ QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operat
 PASS saturation precondition: all 32 admitted read clients are kernel REPLY-blocked while one callback is held
 PASS close-pressure precondition: healthy close waits while all admission slots are occupied
 PASS all 32 read/open waits return EINTR before callback release, within the functional deadline
-INFO worst client lateness after its deadline: 21 ms
+INFO worst client lateness after its deadline: 28 ms
 INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 4 ms at priority 60, 4 ms at default priority
 PASS close pressure: flush-capable healthy close succeeds after admission becomes available
 PASS cancelled-waiter regression: unrelated file works at priority 10 before callback release
@@ -350,14 +352,14 @@ QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operat
 PASS saturation precondition: all 32 admitted read clients are kernel REPLY-blocked while one callback is held
 PASS saturated mount answers a new open with EAGAIN while exit closes are queued
 PASS 40 of 40 killed clients holding healthy descriptors exited while admission stayed saturated
-INFO killed clients were reaped 1076 ms after SIGKILL
+INFO killed clients were reaped 1077 ms after SIGKILL
 PASS healthy close under a persistent stall returns EAGAIN within the close bound, descriptor closed
 INFO live close returned -1 errno=11 after 1003 ms
 PASS all 32 read/open waits return EINTR before callback release, within the functional deadline
-INFO worst client lateness after its deadline: 22 ms
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 10 ms at priority 60, 10 ms at default priority
+INFO worst client lateness after its deadline: 32 ms
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 9 ms at priority 60, 10 ms at default priority
 PASS cancelled-waiter regression: unrelated file works at priority 10 before callback release
 PASS cancelled-waiter regression: unrelated file works at priority 50 before callback release
 PASS cancelled workers leave mutex waits without entering another held callback
 ### exit=0 --saturation
-##### done 2026-11-19T00:32:29Z
+##### done 2026-11-19T01:12:43Z

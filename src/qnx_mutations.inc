@@ -88,7 +88,7 @@ static int refresh(struct qf_request *r, struct open_file *f)
 {
     struct node *n = (struct node *)f->base.attr;
     struct stat st;
-    int status = qf_getattr(r, n->path, &st, !S_ISREG(n->attr.mode) ? NULL : &f->handle->fi);
+    int status = qf_getattr(r, n->path, &st, file_info(f));
     if (!status)
         update_attr(&n->attr, &st);
     return status < 0 ? -status : 0;
@@ -126,6 +126,10 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, iofunc_ocb_t *base)
         return e;
     struct open_file *f = (struct open_file *)base;
     struct node *n = (struct node *)base->attr;
+    if (!f->handle->opened) {
+        e = EBADF;
+        goto done;
+    }
     if ((base->ioflag & O_APPEND) && xtype == _IO_XTYPE_NONE) {
         e = refresh(&r, f);
         if (e)
@@ -179,7 +183,7 @@ static int io_chmod(resmgr_context_t *ctp, io_chmod_t *msg, iofunc_ocb_t *base)
     struct open_file *f = (struct open_file *)base;
     struct node *n = (struct node *)base->attr;
     int result =
-        qf_chmod(&r, n->path, msg->i.mode, !S_ISREG(base->attr->mode) ? NULL : &f->handle->fi);
+        qf_chmod(&r, n->path, msg->i.mode, file_info(f));
     if (result < 0)
         e = -result;
     else
@@ -203,7 +207,7 @@ static int io_chown(resmgr_context_t *ctp, io_chown_t *msg, iofunc_ocb_t *base)
         return e;
     struct open_file *f = (struct open_file *)base;
     int result = qf_chown(&r, ((struct node *)base->attr)->path, msg->i.uid, msg->i.gid,
-                          !S_ISREG(base->attr->mode) ? NULL : &f->handle->fi);
+                          file_info(f));
     if (result < 0)
         e = -result;
     else
@@ -238,7 +242,7 @@ static int io_utime(resmgr_context_t *ctp, io_utime_t *msg, iofunc_ocb_t *base)
         return e;
     struct open_file *f = (struct open_file *)base;
     int result = qf_utimens(&r, ((struct node *)base->attr)->path, times,
-                            !S_ISREG(base->attr->mode) ? NULL : &f->handle->fi);
+                            file_info(f));
     if (result < 0)
         e = -result;
     else
@@ -276,7 +280,9 @@ static int io_space(resmgr_context_t *ctp, io_space_t *msg, iofunc_ocb_t *base)
     if (e)
         return e;
     struct open_file *f = (struct open_file *)base;
-    int result = qf_truncate(&r, ((struct node *)base->attr)->path, size, &f->handle->fi);
+    int result = f->handle->opened
+                     ? qf_truncate(&r, ((struct node *)base->attr)->path, size, &f->handle->fi)
+                     : -EBADF;
     if (result < 0)
         e = -result;
     else {
@@ -299,8 +305,8 @@ static int io_sync(resmgr_context_t *ctp, io_sync_t *msg, iofunc_ocb_t *base)
     e = request(ctp, base->ioflag, &r, &info);
     if (e)
         return e;
-    int result =
-        qf_fsync(&r, ((struct node *)base->attr)->path, 0, &((struct open_file *)base)->handle->fi);
+    struct fuse_file_info *fi = file_info((struct open_file *)base);
+    int result = fi ? qf_fsync(&r, ((struct node *)base->attr)->path, 0, fi) : -EBADF;
     iofunc_client_info_ext_free(&info);
     return result < 0 ? -result : 0;
 }
@@ -927,7 +933,8 @@ static int redirect_parent(resmgr_context_t *ctp, io_open_t *msg, char *path, st
 static int io_close_dup(resmgr_context_t *ctp, io_close_t *msg, iofunc_ocb_t *base)
 {
     int result = 0;
-    if (S_ISREG(base->attr->mode) && server.session.ops.flush) {
+    if (S_ISREG(base->attr->mode) && server.session.ops.flush &&
+        ((struct open_file *)base)->handle->opened) {
         struct open_file *f = (struct open_file *)base;
         int take_gate = !namespace_depth;
         request_handle(f->handle);
@@ -967,7 +974,7 @@ static int io_close_dup(resmgr_context_t *ctp, io_close_t *msg, iofunc_ocb_t *ba
                 namespace_leave();
         }
         if (locked_operation)
-            pthread_mutex_unlock(&f->node->operation_mutex);
+            operation_unlock(&f->node->operation_mutex);
     }
     int e = iofunc_close_dup_default(ctp, msg, base);
     return e ? e : result < 0 ? -result : 0;

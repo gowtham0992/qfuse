@@ -186,8 +186,10 @@ current core, each guest tested while the other was idle:
   [x86](../proof/current-native-x86.txt): all 51 cases, the 5,000-file
   copy/diff, the limits and open edge-case test, stall, namespace and
   saturation gates, with scheduling-gap figures.
-- [Limits and open edge cases](../proof/limits.txt) and
-  [close gates](../proof/bounded-close.txt) on both architectures.
+- [Limits, open edge cases and handle-free metadata opens](../proof/limits.txt)
+  and [close gates](../proof/bounded-close.txt) on both architectures.
+- [Interleaved SSHFS measurement](../proof/stat-measurement.txt) of the previous
+  and current builds.
 - [SSHFS read-only and writable checks](../proof/current-sshfs.txt) on both
   architectures, including the wrong-host-key rejection and eight concurrent
   namespace clients.
@@ -242,6 +244,14 @@ that a descriptor held across that churn keeps its data and inode. Against the
 previous server three of its five checks failed
 ([limits-before-arm.txt](../proof/limits-before-arm.txt)); all five pass on
 both architectures now ([limits.txt](../proof/limits.txt)).
+
+## Metadata without a filesystem open
+
+`test-limits` also runs the fixture with an open log and checks that `stat`,
+`lstat`, `access` and `chmod` reach the filesystem's `open` callback zero times
+while an ordinary read still opens. With the previous core the same check
+logged five opens ([stat-open-before-x86.txt](../proof/stat-open-before-x86.txt)).
+The complete native, SSHFS and bindfs runs above include this change.
 
 ## Bounded close
 

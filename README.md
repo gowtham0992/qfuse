@@ -132,14 +132,20 @@ execution from host-only checks and lists the exact qualifications.
 
 ## Measured small-file cost
 
-In one four-CPU ARM QNX QEMU/loopback lab run, `ls -lR` over 5,000 synthetic
-files took **23.0 s through SSHFS** and **0.5 s natively**, after directory
-listings began carrying file metadata (91.8 s before that change).
-Opening and verifying all 5,000 files (485,000 bytes) took 92.2 s and
-2.6 s respectively. Small files are expensive over SSHFS: each open still costs
-several SFTP round trips. Each figure is one sample with unflushed caches, a
-Mac-backed SFTP share and no physical network; it is not a hardware benchmark or
-NFS comparison, and it predates the most recent core changes.
+Over 5,000 synthetic 97-byte files in a four-CPU ARM QNX QEMU/loopback lab:
+
+| Operation | Native | SSHFS |
+| --- | ---: | ---: |
+| `ls -lR` | 0.5–0.6 s | 23.9–24.6 s |
+| `lstat` every file | 1.3 s | 39.3–44.2 s (was 79.1–79.6 s) |
+| Open, read and verify every file | 2.6–3.0 s | 84.1–95.5 s |
+
+Ranges are two interleaved runs on the current build; the `lstat` comparison is
+against two runs of the previous build in between them. Small files are
+expensive over SSHFS: every path lookup checks each parent directory over the
+network, because the profile disables attribute caching. These are lab samples
+with unflushed caches, a Mac-backed SFTP share and no physical network, not a
+hardware benchmark or NFS comparison.
 [Method, environment and raw results](docs/guide/measurement.md).
 
 ## How it works

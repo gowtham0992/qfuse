@@ -41,6 +41,14 @@ can wait while it obtains that file's metadata, even though other files work.
 Operation-mutex waiters use kernel timed waits with a 10 ms cancellation check;
 the condition-variable namespace scheduler does not replace that separate retry.
 
+`stat`, `lstat`, `chmod`, `chown`, `utime` and `access` do not call the
+filesystem's `open` or `release`: they reach QFuse as opens that request no
+access, or as permission-check opens, and need no filesystem handle. A
+descriptor obtained that way cannot read, write or truncate (`EBADF`). An open
+reads the file's attributes once, and again after taking the file's operation
+lock only if some file operation completed in between. A `stat` reuses the
+attributes its own open just read.
+
 Namespace operations use bounded, queued path leases. Reads share a path;
 mutations reserve their affected path, and rename reserves source and destination
 atomically. Ancestor/descendant overlap counts as a conflict. Conflicting queued

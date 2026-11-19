@@ -10,6 +10,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include "inflight_protocol.h"
@@ -103,6 +104,33 @@ static int held_read(const char *path, char *out, size_t size, off_t offset,
     return upstream_read(path, out, size, offset, fi);
 }
 
+/* Optional record of every filesystem open, so tests can tell which client
+ * operations reach the filesystem's open callback. */
+static const char *open_log;
+static int (*upstream_open)(const char *, struct fuse_file_info *);
+static int (*upstream_opendir)(const char *, struct fuse_file_info *);
+static void log_open(const char *kind, const char *path)
+{
+    int fd = open(open_log, O_WRONLY | O_CREAT | O_APPEND, 0600);
+    if (fd < 0)
+        return;
+    char line[4200];
+    int n = snprintf(line, sizeof(line), "%s %s\n", kind, path);
+    if (n > 0 && (size_t)n < sizeof(line) && write(fd, line, (size_t)n) != n)
+        n = -1;
+    close(fd);
+}
+static int logged_open(const char *path, struct fuse_file_info *fi)
+{
+    log_open("open", path);
+    return upstream_open(path, fi);
+}
+static int logged_opendir(const char *path, struct fuse_file_info *fi)
+{
+    log_open("opendir", path);
+    return upstream_opendir ? upstream_opendir(path, fi) : 0;
+}
+
 struct stat_filler {
     void *buffer;
     fuse_fill_dir_t filler;
@@ -147,6 +175,13 @@ int qf_inflight_main(int argc, char **argv, const struct fuse_operations *ops, s
     held_path = getenv("QFUSE_INFLIGHT_PATH");
     force_eof = getenv("QFUSE_TEST_FORCE_EOF") != NULL;
     upstream_read = wrapped.read;
+    open_log = getenv("QFUSE_OPEN_LOG");
+    if (open_log && wrapped.open) {
+        upstream_open = wrapped.open;
+        wrapped.open = logged_open;
+        upstream_opendir = wrapped.opendir;
+        wrapped.opendir = logged_opendir;
+    }
     if (getenv("QFUSE_DIR_STAT_FULL") || getenv("QFUSE_DIR_STAT_NULL")) {
         upstream_readdir = wrapped.readdir;
         wrapped.readdir = stat_readdir;

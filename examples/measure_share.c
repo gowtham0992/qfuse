@@ -88,6 +88,17 @@ static uint64_t read_tree(const char *root)
     }
     return now() - start;
 }
+static uint64_t stat_tree(const char *root)
+{
+    uint64_t start = now(); char name[1024]; struct stat st;
+    for (int d = 0; d < 10; ++d) {
+        for (int f = 0; f < 500; ++f) {
+            path(name, sizeof(name), root, d, f);
+            CHECK(!lstat(name, &st)); CHECK(S_ISREG(st.st_mode) && st.st_size == 97);
+        }
+    }
+    return now() - start;
+}
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -103,6 +114,9 @@ int main(int argc, char **argv)
     for (int i = 0; i < 2; ++i)
         printf("{\"operation\":\"verified-read-loop\",\"source\":\"%s\",\"files\":5000,\"bytes\":485000,\"elapsed_ns\":%llu}\n",
                labels[i], (unsigned long long)read_tree(roots[i]));
-    puts("PASS measured both trees; every file's length, bytes, EOF and close verified");
+    for (int i = 0; i < 2; ++i)
+        printf("{\"operation\":\"lstat-loop\",\"source\":\"%s\",\"files\":5000,\"elapsed_ns\":%llu}\n",
+               labels[i], (unsigned long long)stat_tree(roots[i]));
+    puts("PASS measured both trees; every file's length, bytes, EOF, close and lstat type/size verified");
     return 0;
 }

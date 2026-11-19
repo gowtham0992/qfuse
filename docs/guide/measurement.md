@@ -1,5 +1,30 @@
 # SSHFS small-file measurements
 
+## Metadata opens without a filesystem handle (2026-11-19)
+
+`stat`, `lstat`, `chmod`, `chown`, `utime` and `access` stopped calling the
+filesystem's `open` and `release`, and an open stopped re-reading attributes
+when no file operation intervened. Measured with the same helper, now with an
+`lstat` phase added last, alternating the previous and current SSHFS
+executables:
+
+| Run | `ls -lR` SSHFS | Read loop SSHFS | `lstat` loop native | `lstat` loop SSHFS |
+| --- | ---: | ---: | ---: | ---: |
+| current | 24.64 s | 84.14 s | 1.25 s | **39.34 s** |
+| previous | 23.29 s | 96.67 s | 1.27 s | 79.63 s |
+| current | 23.85 s | 95.51 s | 1.26 s | **44.23 s** |
+| previous | 24.06 s | 97.69 s | 1.22 s | 79.10 s |
+
+`lstat` over SSHFS takes about half as long. Listing and reading did not change
+beyond run-to-run noise. A diagnostic count explains the size of the gain: each
+`lstat` of a file three directories below the mount root now makes four getattr
+calls, one per parent directory for the search-permission check plus one for
+the file, where it previously made eight callbacks. The parent lookups remain
+because this profile disables attribute caching. Details, checksums of the two
+executables and raw output: [stat-measurement.txt](../proof/stat-measurement.txt).
+
+## Directory metadata batching (2026-11-07)
+
 Author-run before/after samples measured a 5,000-file synthetic tree (10 directories,
 500 files each, 97 deterministic bytes per file; 485,000 bytes total).
 

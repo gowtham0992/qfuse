@@ -56,7 +56,8 @@ static void remove_tree(void)
     }
     static const char *names[] = {"many/late",  "many",       "native/root.txt", "native/own.txt",
                                   "native/new", "native",     "view/root.txt",   "view/own.txt",
-                                  "view/new",   "view",       "anchor",          "created"};
+                                  "view/new",   "view",       "anchor",          "created",
+                                  "opens.log"};
     for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
         snprintf(path, sizeof(path), "%s/%s", root, names[i]);
         if (unlink(path))
@@ -158,6 +159,9 @@ int main(void)
     CHECK(server >= 0);
     if (!server) {
         setenv("QFUSE_DIR_STAT_FULL", "1", 1);
+        char log[512];
+        snprintf(log, sizeof(log), "%s/opens.log", root);
+        setenv("QFUSE_OPEN_LOG", log, 1);
         const char *binary = getenv("QFUSE_INFLIGHT_BINARY");
         execl(binary ? binary : "/data/qfuse/qfuse-inflight", "inflight", "-f", "/qfuse-limits",
               NULL);
@@ -172,6 +176,28 @@ int main(void)
         struct timespec t = {0, 100000000};
         nanosleep(&t, NULL);
     }
+
+    /* Metadata operations need no filesystem handle. They must not reach the
+     * filesystem's open callback, while an ordinary read must. */
+    char log[512], anchor_view[1024];
+    snprintf(log, sizeof(log), "%s/opens.log", root);
+    snprintf(anchor_view, sizeof(anchor_view), "%s/anchor", view);
+    unlink(log);
+    struct stat st;
+    int metadata_ok = !stat(anchor_view, &st) && st.st_size == 8 && !lstat(anchor_view, &st) &&
+                      !access(anchor_view, R_OK) && !chmod(anchor_view, 0640) &&
+                      !stat(anchor_view, &st) && (st.st_mode & 0777) == 0640;
+    struct stat logged;
+    int metadata_opens = stat(log, &logged) ? 0 : (int)logged.st_size;
+    fd = open(anchor_view, O_RDONLY);
+    char probe[8];
+    int read_ok = fd >= 0 && read(fd, probe, sizeof(probe)) == 8 && !close(fd);
+    int read_opens = !stat(log, &logged) && logged.st_size > 0;
+    if (!metadata_ok || metadata_opens || !read_ok || !read_opens)
+        fprintf(stderr, "metadata ok=%d logged bytes=%d; read ok=%d logged=%d\n", metadata_ok,
+                metadata_opens, read_ok, read_opens);
+    verdict(metadata_ok && !metadata_opens && read_ok && read_opens,
+            "stat, lstat, access and chmod need no filesystem open; a read still opens");
 
     /* Open edge cases: identical outcome natively and through the mount. */
     snprintf(path, sizeof(path), "%s/native", root);

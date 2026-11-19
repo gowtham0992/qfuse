@@ -195,13 +195,12 @@ current core, each guest tested while the other was idle:
   namespace clients.
 - [Rebuilt bindfs](../proof/current-bindfs.txt) on x86 with the current library.
 
-Not repeated on the current core, and therefore still scoped to earlier core
-revisions (`096aa6d` and before), which lack the close-wait bound and the
-limit fixes below:
-[native recipe/package verification](../proof/native-recipe-current.txt), the
-[optional enforcing service profile](security.md), the
-[listing measurements](measurement.md) and the live-share walkthrough. The
-`improved-*` transcripts in `docs/proof` are that previous revision's runs.
+Not repeated on the current core, and therefore scoped to earlier core
+revisions (`096aa6d` and before): the [optional enforcing service
+profile](security.md), the 2026-11-07 [listing measurements](measurement.md) and
+the live-share walkthrough. The `improved-*` transcripts in `docs/proof` are
+those earlier runs. The [native recipe/package check](../proof/native-recipe-current.txt)
+was rerun on the current core.
 
 The new close-pressure regression failed against the previous server: after
 admission became available, a healthy close returned EAGAIN. It now waits for
@@ -244,6 +243,19 @@ that a descriptor held across that churn keeps its data and inode. Against the
 previous server three of its five checks failed
 ([limits-before-arm.txt](../proof/limits-before-arm.txt)); all five pass on
 both architectures now ([limits.txt](../proof/limits.txt)).
+
+## Interrupted opens and launcher state
+
+`test-cancel-open` holds the filesystem inside getattr, create or open, signals
+the waiting client, releases the hold, and then requires that no file was
+created after the client gave up, that the filesystem's handle was released,
+and that graceful unmount succeeds. `test-launcher-stale` kills a managed
+mount, points its state record at another live instance, and requires
+`qfuse-mount start` to replace the record. Against the previous build the
+create, open and launcher cases failed: a file appeared after the interrupt,
+an orphaned descriptor kept the mount busy (`EBUSY`), and start refused the
+stale record ([cancel-open-before-x86.txt](../proof/cancel-open-before-x86.txt)).
+All pass on both architectures now ([limits.txt](../proof/limits.txt)).
 
 ## Metadata without a filesystem open
 

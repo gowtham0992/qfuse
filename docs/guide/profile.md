@@ -71,7 +71,10 @@ path keys of at most 4,096 bytes each; normal requests remain subject to the
 32-request admission budget. Shared locks or transports inside a third-party
 filesystem can still block otherwise independent callbacks.
 
-A cancelled client wait does not terminate the foreign callback. Private buffers,
+Once a client has stopped waiting for an open, QFuse starts no further create,
+open or truncate on its behalf; a handle the filesystem already opened or
+created is released, and no descriptor is attached. A cancelled client wait does
+not terminate the foreign callback. Private buffers,
 SDK bindings and file handles remain owned until the operation unwinds. Writes
 may have an uncertain outcome after cancellation. Callers must not blindly retry
 side-effecting operations. Explicit flush/fsync errors are reported; deferred

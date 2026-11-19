@@ -56,6 +56,24 @@ static int held_mkdir(const char *path, mode_t mode)
     int e = namespace_hold(path, -1);
     return e ? e : upstream_mkdir(path, mode);
 }
+static int (*upstream_held_open)(const char *, struct fuse_file_info *);
+static int held_open(const char *path, struct fuse_file_info *fi)
+{
+    int e = namespace_hold(path, -6);
+    return e ? e : upstream_held_open(path, fi);
+}
+static int (*upstream_create)(const char *, mode_t, struct fuse_file_info *);
+static int held_create(const char *path, mode_t mode, struct fuse_file_info *fi)
+{
+    int e = namespace_hold(path, -7);
+    return e ? e : upstream_create(path, mode, fi);
+}
+static int (*upstream_held_getattr)(const char *, struct stat *, struct fuse_file_info *);
+static int held_getattr(const char *path, struct stat *st, struct fuse_file_info *fi)
+{
+    int e = namespace_hold(path, -8);
+    return e ? e : upstream_held_getattr(path, st, fi);
+}
 static int held_rename(const char *from, const char *to, unsigned int flags)
 {
     int e = namespace_hold(from, -2);
@@ -208,6 +226,15 @@ int qf_inflight_main(int argc, char **argv, const struct fuse_operations *ops, s
         } else if (operation && !strcmp(operation, "rename") && wrapped.rename) {
             upstream_rename = wrapped.rename;
             wrapped.rename = held_rename;
+        } else if (operation && !strcmp(operation, "open") && wrapped.open) {
+            upstream_held_open = wrapped.open;
+            wrapped.open = held_open;
+        } else if (operation && !strcmp(operation, "create") && wrapped.create) {
+            upstream_create = wrapped.create;
+            wrapped.create = held_create;
+        } else if (operation && !strcmp(operation, "getattr") && wrapped.getattr) {
+            upstream_held_getattr = wrapped.getattr;
+            wrapped.getattr = held_getattr;
         } else
             wrapped.read = held_read;
     }

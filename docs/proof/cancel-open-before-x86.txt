@@ -1,0 +1,26 @@
+Expected negative controls: interrupted opens and a stale launcher record against the previous build.
+Author-run, QNX 8.0 x86_64, four-CPU QEMU guest, 2026-11-19 UTC.
+qfuse-inflight and qfuse-mount were built from the current tests with the core and
+launcher sources of public revision 204b669 (src/ stashed for the build).
+Tests: test-cancel-open (QFUSE_INFLIGHT_BINARY) and test-launcher-stale (QFUSE_MOUNT_BINARY).
+
+getattr: the file was created after the client was interrupted
+FAIL an open interrupted before its create creates nothing afterwards
+PASS an open interrupted inside create releases the created handle and attaches no descriptor
+open: release notice=0 umount=0 errno=16
+FAIL an open interrupted inside the filesystem's open releases its handle and attaches no descriptor
+qfuse-mount: existing instance is unavailable; refusing replacement: Potentially recoverable i/o error
+FAIL start replaces a state record whose process now belongs to another instance
+restarted=0 serving=0 other-instance-intact=1
+
+errno 16 is EBUSY. "Potentially recoverable i/o error" is ESTALE.
+
+Causes, in the previous source:
+- An open whose client was interrupted during getattr went on to call the
+  filesystem's create after the client had stopped waiting.
+- An open interrupted inside the filesystem's open callback still attached a
+  descriptor for the departed client. Nobody held it, the handle was never
+  released, and graceful unmount reported the mount busy until forced.
+- qfuse-mount start refused to replace a state record whose process and
+  channel identifiers had come to belong to another instance, so the mount
+  could only be restarted after deleting the state file by hand.

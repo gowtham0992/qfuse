@@ -2,13 +2,13 @@ Rebuilt bindfs on the current core
 Author-run, 2026-11-19 UTC, QNX 8.0 x86_64, four-CPU QEMU guest. bindfs 1.18.4 was rebuilt
 against the current static library, deployed, and run with test-bindfs. x86_64 only.
 
-Starting background filesystem at /data/qfuse-bind.LFowNf/view...
-/data/qfuse-bind.LFowNf/view: ready (pid 7536663)
+Starting background filesystem at /data/qfuse-bind.jWypJn/view...
+/data/qfuse-bind.jWypJn/view: ready (pid 11587607)
 Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
-Stopped /data/qfuse-bind.LFowNf/view
-Starting background filesystem at /data/qfuse-bind.LFowNf/view...
-/data/qfuse-bind.LFowNf/view: ready (pid 7561239)
+Stopped /data/qfuse-bind.jWypJn/view
+Starting background filesystem at /data/qfuse-bind.jWypJn/view...
+/data/qfuse-bind.jWypJn/view: ready (pid 11612183)
 Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
-Stopped /data/qfuse-bind.LFowNf/view
+Stopped /data/qfuse-bind.jWypJn/view
 PASS native bindfs: write-through, symlink/read, persistence, permission transformation, use_ino and remount
 rc=0

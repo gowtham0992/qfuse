@@ -1,7 +1,7 @@
-Limits, open edge cases and handle-free metadata opens on the current core
+Limits, open edge cases, metadata opens, interrupted opens and launcher state on the current core
 Author-run, 2026-11-19 UTC, four-CPU QNX 8.0 QEMU guests, one guest at a time.
 Extracted from current-native-arm.txt and current-native-x86.txt. Negative controls:
-limits-before-arm.txt and stat-open-before-x86.txt.
+limits-before-arm.txt, stat-open-before-x86.txt and cancel-open-before-x86.txt.
 
 aarch64le:
 PASS stat, lstat, access and chmod need no filesystem open; a read still opens
@@ -10,6 +10,10 @@ PASS a caller without write permission cannot truncate through the mount
 PASS a directory of 8,392 entries lists completely when metadata batching cannot fit
 PASS paths beyond the 8,192-entry node index remain reachable, and new files open and create
 PASS a descriptor held open across the churn keeps its data and inode identity
+PASS an open interrupted before its create creates nothing afterwards
+PASS an open interrupted inside create releases the created handle and attaches no descriptor
+PASS an open interrupted inside the filesystem's open releases its handle and attaches no descriptor
+PASS start replaces a state record whose process now belongs to another instance
 
 x86_64:
 PASS stat, lstat, access and chmod need no filesystem open; a read still opens
@@ -18,3 +22,7 @@ PASS a caller without write permission cannot truncate through the mount
 PASS a directory of 8,392 entries lists completely when metadata batching cannot fit
 PASS paths beyond the 8,192-entry node index remain reachable, and new files open and create
 PASS a descriptor held open across the churn keeps its data and inode identity
+PASS an open interrupted before its create creates nothing afterwards
+PASS an open interrupted inside create releases the created handle and attaches no descriptor
+PASS an open interrupted inside the filesystem's open releases its handle and attaches no descriptor
+PASS start replaces a state record whose process now belongs to another instance

@@ -465,6 +465,11 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         (msg->connect.ioflag & ~O_ACCMODE) |
         ((access_mode & _IO_FLAG_EX) ? O_RDONLY : (access_mode ? access_mode - 1 : O_RDONLY));
     if (result == -ENOENT && (msg->connect.ioflag & O_CREAT)) {
+        /* A client that stopped waiting must not cause a new side effect. */
+        if (request_cancelled()) {
+            error = ECANCELED;
+            goto done;
+        }
         result = qf_create(&r, path, msg->connect.mode & 07777, &created_fi);
         if (result < 0) {
             error = -result;
@@ -575,18 +580,28 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         result = 0;
     } else if (S_ISLNK(st.st_mode) || handle_free)
         result = 0;
+    else if (request_cancelled())
+        result = -ECANCELED;
     else
         result = S_ISDIR(st.st_mode) ? qf_opendir(&r, path, &f->handle->fi)
                                      : qf_open(&r, path, &f->handle->fi);
     /* Truncation needs write access, which iofunc_open() has just checked.
      * A read-only open with O_TRUNC succeeds without truncating, as natively. */
     if (!result && !created && (msg->connect.ioflag & O_TRUNC) &&
-        (msg->connect.ioflag & _IO_FLAG_WR) && S_ISREG(st.st_mode)) {
+        (msg->connect.ioflag & _IO_FLAG_WR) && S_ISREG(st.st_mode) && !request_cancelled()) {
         result = qf_truncate(&r, path, 0, &f->handle->fi);
         if (result < 0)
             qf_release(&r, path, &f->handle->fi);
         else
             n->attr.nbytes = 0;
+    }
+    if (!result && request_cancelled()) {
+        /* The client has gone: attaching would bind a descriptor nobody holds.
+         * Release whatever the filesystem opened or created on its behalf. */
+        f->handle->opened = !S_ISLNK(st.st_mode) && !handle_free;
+        free_ocb(&f->base);
+        error = ECANCELED;
+        goto done;
     }
     if (result < 0) {
         error = -result;

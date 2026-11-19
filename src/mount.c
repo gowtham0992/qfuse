@@ -283,7 +283,9 @@ static int start_mount(const char *mount, char **command, unsigned timeout)
             errno = EEXIST;
             fail("mount already managed");
         }
-        if (errno != ENOENT && errno != ESRCH && errno != ECONNRESET)
+        /* ESTALE: the recorded process and channel now belong to something
+         * that is not this mount's instance, so the recorded instance is gone. */
+        if (errno != ENOENT && errno != ESRCH && errno != ECONNRESET && errno != ESTALE)
             fail("existing instance is unavailable; refusing replacement");
     } else if (errno != ENOENT)
         fail("invalid mount state; inspect it before replacing");

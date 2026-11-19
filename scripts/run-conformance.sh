@@ -18,6 +18,7 @@ case "$mode" in
   bash scripts/target-exec.sh '/data/qfuse/test-write-permissions'
   bash scripts/target-exec.sh '/data/qfuse/test-concurrency'
   bash scripts/target-exec.sh '/data/qfuse/test-limits'
+  bash scripts/target-exec.sh '/data/qfuse/test-cancel-open && /data/qfuse/test-launcher-stale'
   bash scripts/target-exec.sh '/data/qfuse/test-priority'
   bash scripts/target-exec.sh '/data/qfuse/test-lifecycle'
   bash scripts/target-exec.sh '/data/qfuse/test-inflight-death'

@@ -330,12 +330,14 @@ static int unblock_request(resmgr_context_t *ctp)
     struct _msg_info info;
     pthread_mutex_lock(&pending_mutex);
     if (MsgInfo(ctp->rcvid, &info) != -1 && (info.flags & _NTO_MI_UNBLOCK_REQ)) {
+        /* A request that has already replied stays listed until its worker
+         * unwinds, and its receive ID may already belong to a new send from the
+         * same client. Mark every match rather than stopping at the first. */
         for (struct pending_request *r = pending; r; r = r->next) {
             if (r->rcvid == ctp->rcvid && !atomic_load(&r->cancelled)) {
                 r->interrupt_requested = 1;
                 if (r->waiting)
                     cancel_waiter(r);
-                break;
             }
         }
     }

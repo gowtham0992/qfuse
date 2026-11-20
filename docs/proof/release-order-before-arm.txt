@@ -1,0 +1,14 @@
+Release-before-removal test against the previous library (negative control)
+Author-run, 2026-11-20 UTC, QNX 8.0 aarch64le, four-CPU QEMU guest. The fixture filesystem
+tests/order_fs.c was linked against the library built before QFuse tracked unreleased
+filesystem handles (the build that preceded this change), and run with the current
+test-release-order. Expected to fail: this is the defect the exFAT port exposed, where its
+driver aborted with "BUG: unable to cleanup a node with 1 references".
+
+filesystem saw 57 of 60 removals arrive for a file it still had open
+FAIL close then unlink: the filesystem is never asked to remove a file it still holds
+FAIL close then rename over: the replaced file is released before it is replaced
+PASS unlink while open: the descriptor keeps working and the file is removed after its release
+FAIL queued release: the name goes at once, and the removal still follows the release
+INFO unlink returned after 1 ms with its file's release queued behind a 400 ms one
+exit=1

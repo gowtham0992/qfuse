@@ -45,5 +45,12 @@ its independent administration channel running. The client wait can end while
 the foreign callback remains pending. Force stops that instance; remount after
 restoring the remote service is explicit. Transparent reconnect is not claimed.
 
+`python3 scripts/live-workflow.py mount-restart --arch x86_64` mounts with
+`--restart` instead. Killing `qfuse-sshfs` on the target (`slay -s KILL
+qfuse-sshfs`) then brings the mount back at the same path within a few seconds,
+once SSHFS has reconnected, and `status` reports the restart. A paused server
+that is resumed within the SSH keep-alive window carries on over the same
+mount. A forced stop of a supervised mount is final.
+
 Stop the managed mounts before `python3 scripts/live-workflow.py down`. Generated
 keys, images and binaries remain private and outside source distributions.

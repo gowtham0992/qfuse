@@ -43,6 +43,34 @@ callbacks do not drain. It waits for process disappearance before reporting a
 forced stop. Forced termination can leave backing cleanup or writes incomplete.
 A changed instance is rejected rather than signalled using an unchecked PID.
 
+## Restart a filesystem that dies
+
+A filesystem here is one ordinary process. If it crashes or is killed, the
+kernel removes its mount point and nothing else on the target is affected; add
+`--restart` and the launcher also brings it back:
+
+```sh
+qfuse-mount sshfs --restart -F /root/.ssh/laptop_config developer@laptop:/build-output /data/laptop
+qfuse-mount start --restart /data/example -- /path/to/filesystem -f /data/example
+```
+
+A small supervisor process stays behind, waits for the filesystem process and
+starts it again at the same path after an abnormal exit. `qfuse-mount status`
+reports how many times that has happened. A requested stop, graceful or forced,
+is final. So is a clean exit by the filesystem itself. The supervisor gives up
+after more than five abnormal exits within a minute, so a filesystem that cannot
+start does not loop forever.
+
+`start`, `stop` and `status` wait up to two seconds for another action on the
+same mount, such as a restart in progress, before reporting that one is under
+way.
+
+Descriptors that clients held on the old instance are not carried over: those
+clients see errors and must open their files again. Paths opened after the
+restart work normally. In the native test the path was served again about
+0.1 s after `SIGKILL` on the emulated guests, and up to 0.5 s when their host
+was busy; SSHFS additionally has to reconnect to its server.
+
 The lower-level `qfuse-unmount` utility remains available for native detach with
 mount identity checking. `-f` requests explicit forced detach. The library itself
 uses foreground execution; the launcher supplies background lifecycle handling.

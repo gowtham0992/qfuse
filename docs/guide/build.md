@@ -34,6 +34,12 @@ and background launcher. `make install-sshfs` additionally builds SSHFS and its
 real GLib/libffi dependencies. Downloads are checked against lock files. SDK
 compiler ABI probes are not replaced with assumed feature answers.
 
+Two optional ports build against the installed package: `make exfat` produces
+`mount.exfat-fuse`, `mkexfatfs` and `test-exfat` in
+`$QFUSE_BUILD_PARENT/exfat-latest`, and `make bindfs` produces `src/bindfs` and
+`test-bindfs` in `$QFUSE_BUILD_PARENT/bindfs-latest`. See the
+[porting guide](porting.md) and the [codelab](codelab.md).
+
 Native Linux defaults use the user's cache directory. Existing development
 container paths are preserved for compatibility. Override `QFUSE_WORK_ROOT`,
 `QFUSE_BUILD_PARENT`, `QFUSE_DEPS_ROOT`, `QFUSE_TOOLS_ROOT` and

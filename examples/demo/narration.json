@@ -1,42 +1,37 @@
 [
   {
     "scene": "intro",
-    "caption": "QFuse runs existing Linux FUSE filesystems on QNX 8.0 as ordinary QNX resource managers, with no kernel module. Here SSHFS mounts a laptop's build folder on a QNX target: QNX 8.0 in QEMU, on four ARM cores.",
-    "say": "Q Fuse runs existing Linux FUSE filesystems on QNX 8 as ordinary QNX resource managers, with no kernel module. Here, S S H F S mounts a laptop's build folder on a QNX target: QNX 8, running in QEMU on four ARM cores."
+    "caption": "QFuse runs filesystems written for Linux's FUSE on QNX 8.0, as native resource managers, with no kernel module. Three are ported: SSHFS, exFAT and bindfs, with 4 to 12 added lines each. This is real output from QNX 8.0 in QEMU, on four ARM cores.",
+    "say": "Q Fuse runs filesystems written for Linux's FUSE on QNX 8, as native resource managers, with no kernel module. Three are ported: S S H F S, ex fat, and bind F S, with four to twelve added lines each. This is real output from QNX 8, in QEMU, on four ARM cores."
   },
   {
-    "scene": "Build on the laptop, run on QNX",
-    "caption": "The laptop builds a QNX program into a shared folder. On QNX, qfuse-mount starts SSHFS in the background and waits until it is ready. The program runs straight from the mount; nothing was copied to the target.",
-    "say": "The laptop builds a QNX program into a shared folder. On QNX, Q Fuse mount starts S S H F S in the background, and waits until it is ready. The program runs straight from the mount. Nothing was copied to the target."
+    "scene": "A laptop folder on QNX, over SSH",
+    "caption": "A laptop builds a QNX program into a shared folder. On QNX, one command mounts that folder over SSH, and the program runs straight from the mount. Nothing was copied to the target.",
+    "say": "A laptop builds a QNX program into a shared folder. On QNX, one command mounts that folder over S S H, and the program runs straight from the mount. Nothing was copied to the target."
   },
   {
-    "scene": "Edit on the laptop, run the new build",
-    "caption": "Change one line on the laptop and rebuild. The next run on QNX picks up the new program through the same mount.",
-    "say": "Change one line on the laptop, and rebuild. The next run on QNX picks up the new program through the same mount."
+    "scene": "Kill the filesystem",
+    "caption": "On QNX a filesystem is just a process. Kill it, and the kernel removes its mount point; nothing else is affected. This mount was started with --restart, so a supervisor brings it back at the same path, and the program runs again. Status shows one restart.",
+    "say": "On QNX, a filesystem is just a process. Kill it, and the kernel removes its mount point. Nothing else is affected. This mount was started with restart, so a supervisor brings it back at the same path, and the program runs again. Status shows one restart."
   },
   {
-    "scene": "The filesystem is an ordinary QNX process",
-    "caption": "The filesystem is an ordinary QNX process: pidin lists SSHFS and its threads, with the QFuse library inside it acting as the resource manager. Status comes over a separate channel.",
-    "say": "The filesystem is an ordinary QNX process. pid in lists S S H F S and its threads, with the Q Fuse library inside it acting as the resource manager. Status comes over a separate channel."
+    "scene": "The server stops answering",
+    "caption": "Now the server stops answering, as if the network dropped. The reader gives up at its own two-second deadline, while the filesystem code is still stuck. Status still answers, because management does not go through the mount. Resume the server, and the same mount carries on.",
+    "say": "Now the server stops answering, as if the network dropped. The reader gives up at its own two second deadline, while the filesystem code is still stuck. Status still answers, because management does not go through the mount. Resume the server, and the same mount carries on."
   },
   {
-    "scene": "The remote server stalls",
-    "caption": "Now the SFTP server is paused, as if the network dropped. The reader gives up at its own two-second timeout instead of hanging. Status still answers, because management does not go through the mount, and a forced stop clears it.",
-    "say": "Now the S F T P server is paused, as if the network dropped. The reader gives up at its own two second timeout, instead of hanging. Status still answers, because management does not go through the mount. And a forced stop clears it."
+    "scene": "A card formatted on a Mac",
+    "caption": "QNX 8.0 documents no exFAT filesystem. Here macOS formats a card image and writes a file. On QNX, the Linux exFAT driver, with seven added lines, mounts it from a QNX block device, reads the Mac's file and writes its own. Back on the Mac, Apple's own checker accepts the volume, and the file written on QNX is there.",
+    "say": "QNX 8 documents no ex fat filesystem. Here, mac O S formats a card image, and writes a file. On QNX, the Linux ex fat driver, with seven added lines, mounts it from a QNX block device, reads the Mac's file, and writes its own. Back on the Mac, Apple's own checker accepts the volume, and the file written on QNX is there."
   },
   {
-    "scene": "Server back: mount again and run",
-    "caption": "Resume the server, mount again, and the program runs.",
-    "say": "Resume the server, mount again, and the program runs."
-  },
-  {
-    "scene": "Tested natively: a held read cannot block other clients",
-    "caption": "The same behaviour is tested natively. One read is held inside the filesystem indefinitely; an unrelated directory still lists, a priority-50 client still gets its answer, and the held client returns at its kernel deadline, before the filesystem code finishes.",
-    "say": "The same behaviour is tested natively. One read is held inside the filesystem indefinitely. An unrelated directory still lists, a priority fifty client still gets its answer, and the held client returns at its kernel deadline, before the filesystem code finishes."
+    "scene": "Real-time work is not disturbed",
+    "caption": "Why a real-time kernel matters: a priority-60 thread wakes 1,000 times a second on the same CPU as the filesystem and its low-priority clients. Its typical lateness does not grow while the filesystem is busy, stuck in a callback, or killed. These are medians on an emulator, not a hardware guarantee.",
+    "say": "Why a real time kernel matters. A priority sixty thread wakes a thousand times a second, on the same C P U as the filesystem and its low priority clients. Its typical lateness does not grow while the filesystem is busy, stuck in a callback, or killed. These are medians on an emulator, not a hardware guarantee."
   },
   {
     "scene": "outro",
-    "caption": "QFuse is experimental: a tested subset of the FUSE 3 API, root-managed mounts, verified in QEMU on x86 and ARM. Source, tests and evidence are on GitHub, and the build recipe is proposed to qnx-ports.",
-    "say": "Q Fuse is experimental: a tested subset of the FUSE 3 A P I, with root managed mounts, verified in QEMU on x86 and ARM. Source, tests and evidence are on GitHub, and the build recipe is proposed to QNX ports."
+    "caption": "QFuse is experimental: a tested subset of the FUSE 3 API, verified in QEMU on x86 and ARM. The source, tests, evidence and a porting codelab are on GitHub, and the build recipe is proposed to qnx-ports.",
+    "say": "Q Fuse is experimental: a tested subset of the FUSE 3 A P I, verified in QEMU on x86 and ARM. The source, tests, evidence, and a porting code lab are on GitHub, and the build recipe is proposed to QNX ports."
   }
 ]

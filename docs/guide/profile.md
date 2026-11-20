@@ -9,10 +9,10 @@ boards and independent developer reproduction require their own verification.
 | Mounting | Root management; default root server or an explicitly kernel-authorized service UID, canonical absolute mount paths, one filesystem per process. Foreground execution, with optional background supervision through qfuse-mount. |
 | Objects | Regular files, directories and symlinks. |
 | Operations | getattr, readdir, open/create/read/write/truncate, unlink/mkdir/rmdir/rename, symlink/readlink, chmod/chown, utimens, statfs and supplied flush/fsync callbacks. |
-| Handles | Read/write offsets, pread/pwrite, descriptor duplication, stable handles over supported rename/unlink/replacement and loader/pager references. |
+| Handles | Read/write offsets, pread/pwrite, descriptor duplication, stable handles over supported rename/unlink/replacement and loader/pager references. A file is released before the filesystem is asked to remove or replace it. |
 | Credentials | Kernel-authenticated caller UID/GID/PID, parent search permissions and native owner/group/mode checks. Set-user-ID execution is disabled. |
 | Execution | Native ELF loading through QNX's mmap helper. Actual passthrough and SSHFS execution are tested. |
-| Failure | Client signal/timeouts, ordinary busy/idle unmount, explicit forced detach and process-level recovery. |
+| Failure | Client signal/timeouts, ordinary busy/idle unmount, explicit forced detach and process-level recovery, with optional restart of a filesystem process that dies. |
 
 ## Resource and concurrency limits
 

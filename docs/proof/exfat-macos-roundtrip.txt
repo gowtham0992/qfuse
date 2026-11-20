@@ -1,0 +1,68 @@
+exFAT interchange between macOS and QNX 8.0, both directions
+Author-run, 2026-11-20 UTC. QNX 8.0 aarch64le, four-CPU QEMU guest, current build of QFuse and
+the exFAT driver 1.4.0 with patches/exfat-qnx.patch. The Mac is the emulator host; images were
+copied to and from the guest over SSH. In part 1 the volume is attached on QNX through QNX's
+own devb-loopback driver and mounted from the block device /dev/lo0. fsck_exfat is macOS's
+checker, run read-only (-n). No physical medium was used.
+
+== 1. Formatted and filled by macOS, read and written on QNX, checked by macOS
+
+Mac $ hdiutil create -size 24m -fs ExFAT -layout NONE -volname CARD card.dmg
+created: card.dmg
+
+Mac $ sw_vers -productName; cksum /Volumes/CARD/mac-random.bin
+macOS
+4285601923 300000 mac-random.bin
+
+QNX $ devb-loopback loopback fd=/data/qfuse/card.img & ; ls -l /dev/lo0
+brw-------  1 root root 6,   0 2026-11-20 05:56 /dev/lo0
+
+QNX $ qfuse-mount start /data/card -- /data/qfuse/mount.exfat-fuse /dev/lo0 /data/card
+Starting background filesystem at /data/card...
+/data/card: ready (pid 39514134)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+
+QNX $ uname -a; cat "/data/card/From my Mac.txt"; cd /data/card; cksum mac-random.bin
+QNX qfuse-arm 8.0.0 2026/06/05-16:21:14EDT QEMU_virt aarch64le
+Written on macOS
+4285601923 300000 mac-random.bin
+
+QNX $ uname -sr > "/data/card/Written on QNX.txt"; cp /data/qfuse/qfuse-hello /data/card/qnx-binary.bin; cd /data/qfuse; cksum qfuse-hello
+328529200 309904 qfuse-hello
+
+QNX $ qfuse-mount stop /data/card
+Stopped /data/card
+
+Mac $ fsck_exfat -n /dev/disk7
+** Checking volume.
+** Checking main boot region.
+** Checking system files.
+** Volume name is CARD.
+** Checking upper case translation table.
+** Checking file system hierarchy.
+** Checking active bitmap.
+** Rechecking main boot region.
+** Rechecking alternate boot region.
+** The volume CARD appears to be OK.
+
+Mac $ cat "/Volumes/CARD/Written on QNX.txt"; cksum /Volumes/CARD/qnx-binary.bin
+QNX 8.0.0
+328529200 309904 qnx-binary.bin
+
+== 2. Formatted by mkexfatfs on QNX, written on QNX, checked and read by macOS
+
+QNX $ dd if=/dev/zero of=/data/qfuse/card.img bs=1024k count=32; mkexfatfs -n QNXCARD /data/qfuse/card.img
+33554432 bytes (32 M) copied, 0.089 s, 360 M/s
+Creating... done.
+Flushing... done.
+File system created successfully.
+
+QNX $ qfuse-mount start /data/card -- /data/qfuse/mount.exfat-fuse /data/qfuse/card.img /data/card; echo "exFAT on QNX" > "/data/card/Hello from QNX.txt"; qfuse-mount stop /data/card
+Stopped /data/card
+
+Mac $ fsck_exfat -n /dev/disk7
+** Rechecking alternate boot region.
+** The volume QNXCARD appears to be OK.
+
+Mac $ cat "/Volumes/QNXCARD/Hello from QNX.txt"
+exFAT on QNX

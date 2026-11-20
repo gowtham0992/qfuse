@@ -3,8 +3,9 @@
 
 Each scene of the recording (marked "=== title ===") is matched to a narration
 entry. The scene lasts as long as its narration; its real terminal output is
-replayed in real time, or compressed in time when it ran longer. Output text is
-never altered. Captions repeat the narration for viewers without sound.
+replayed in real time, or compressed in time when it ran longer, and silences
+longer than --max-wait seconds are shortened to that. Output text is never
+altered. Captions repeat the narration for viewers without sound.
 """
 import argparse
 import json
@@ -23,6 +24,7 @@ p.add_argument('--voice', default='Samantha')
 p.add_argument('--rate', type=int, default=172)
 p.add_argument('--font', default='/System/Library/Fonts/Menlo.ttc')
 p.add_argument('--target-note', default='QNX 8.0 aarch64le in QEMU, four CPUs')
+p.add_argument('--max-wait', type=float, default=2.5, help='longest silence kept between outputs, in seconds')
 a = p.parse_args()
 
 ANSI = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
@@ -46,8 +48,13 @@ for i, (title, start, body) in enumerate(marks):
     stop = marks[i + 1][1] if i + 1 < len(marks) else len(text)
     t0 = times[start]
     t1 = times[stop - 1] if stop > start else t0
-    chars = [(times[k] - t0, text[k]) for k in range(body, stop)]
-    scenes.append({'title': title, 'span': max(t1 - t0, 0.01), 'chars': chars})
+    # Shorten long silences (a test measuring, a sleep) so the screen is not empty.
+    chars, shown, last = [], 0.0, t0
+    for k in range(body, stop):
+        shown += min(times[k] - last, a.max_wait)
+        last = times[k]
+        chars.append((shown, text[k]))
+    scenes.append({'title': title, 'span': max(shown, 0.01), 'chars': chars})
 
 work = Path(tempfile.mkdtemp(prefix='qfuse-narration.'))
 def speak(key, words):
@@ -89,7 +96,7 @@ encoder = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvide
 
 def line_color(line):
     if line.startswith('QNX $'): return '#f2c879'
-    if line.startswith('laptop $'): return '#9fc8ff'
+    if line.startswith(('laptop $', 'Mac $')): return '#9fc8ff'
     if line.startswith(('PASS', '+ ')): return ACCENT
     if line.startswith(('FAIL', '- ')): return '#ff8a80'
     return INK
@@ -107,21 +114,21 @@ for frame in range(frames):
     item = next(x for x in timeline if x['start'] <= t < x['start'] + x['length'] or x is timeline[-1])
     picture = Image.new('RGB', (width, height), BG); draw = ImageDraw.Draw(picture)
     draw.text((64, 36), 'QFuse', font=big, fill=INK)
-    draw.text((290, 54), 'Existing FUSE filesystems as native QNX 8.0 resource managers', font=small, fill=DIM)
+    draw.text((290, 54), "Linux's FUSE filesystems as native QNX 8.0 resource managers", font=small, fill=DIM)
     draw.line((64, 110, width - 64, 110), fill=EDGE, width=2)
     if item['kind'] == 'intro':
-        draw.text((96, 210), 'Mount a laptop folder on a QNX target.', font=big, fill=ACCENT)
-        for j, line in enumerate(['SSHFS 3.7.3, with a small QNX patch, built against QFuse',
-                                  'A QNX resource manager in an ordinary process',
-                                  'A stalled server cannot hang the target',
+        draw.text((96, 210), 'Linux filesystems, running on QNX.', font=big, fill=ACCENT)
+        for j, line in enumerate(['SSHFS, exFAT and bindfs: 12, 7 and 4 lines added to their source',
+                                  'Each one an ordinary QNX process: kill it and its supervisor restarts it',
+                                  'A stalled server cannot hang the target or disturb real-time work',
                                   'Real terminal output from ' + a.target_note]):
             draw.text((96, 330 + j * 64), line, font=font, fill=INK if j < 3 else DIM)
     elif item['kind'] == 'outro':
         draw.text((96, 210), 'github.com/gowtham0992/qfuse', font=big, fill=ACCENT)
         for j, line in enumerate(['Experimental. Tested subset of the FUSE 3 high-level API.',
                                   'Root-managed mounts. Verified in QEMU on x86_64 and aarch64le.',
-                                  'Build recipe proposed: qnx-ports/build-files pull request 334.',
-                                  'No performance, real-time or safety claim.']):
+                                  'Codelab: docs/guide/codelab.md. Recipe: qnx-ports/build-files #334.',
+                                  'No hardware, hard-real-time or safety claim.']):
             draw.text((96, 330 + j * 64), line, font=font, fill=INK if j < 3 else DIM)
     else:
         draw.text((64, 134), item['title'], font=font, fill=ACCENT)
@@ -129,12 +136,12 @@ for frame in range(frames):
         shown = ''.join(c for at, c in item['chars'] if at <= elapsed).lstrip('\n')
         lines = []
         for line in shown.splitlines():
-            lines.extend(textwrap.wrap(line, width=110, replace_whitespace=False, drop_whitespace=False) or [''])
+            lines.extend(textwrap.wrap(line, width=120, replace_whitespace=False, drop_whitespace=False) or [''])
         draw.rounded_rectangle((55, 182, width - 55, 818), radius=14, fill=PANEL, outline=EDGE, width=2)
         for j, line in enumerate(lines[-19:]):
             draw.text((80, 202 + j * 32), line, font=font, fill=line_color(line))
     draw_caption(draw, item['caption'])
-    draw.text((64, height - 40), 'Actual terminal output; scene timing follows the narration. No performance claim.',
+    draw.text((64, height - 40), 'Actual terminal output; long waits shortened, scene timing follows the narration. Emulated target: no hardware timing claim.',
               font=small, fill=DIM)
     encoder.stdin.write(picture.tobytes())
 encoder.stdin.close()

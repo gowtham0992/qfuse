@@ -1,41 +1,79 @@
 # QFuse
 
-Run existing high-level FUSE filesystem code as native QNX 8.0 resource-manager
-processes. QFuse maps a tested subset of FUSE callbacks onto QNX message passing,
-without an additional FUSE kernel module.
+**Filesystems written for Linux's FUSE API, running on QNX 8.0 as native
+resource managers.** Three are ported and tested here. Their own source
+changes are 12, 7 and 4 lines.
 
-QFuse can end a client's wait when a filesystem callback stalls, without requiring
-that callback to cooperate. A separate authenticated channel provides status and
-stop operations without traversing the mounted folder. The callback may continue
-running until it returns or its filesystem process is terminated.
+| You want to | Filesystem | Lines added to it |
+| --- | --- | ---: |
+| Mount a laptop or server folder on the target over SSH | [SSHFS 3.7.3](https://github.com/libfuse/sshfs) | 12 |
+| Read and write exFAT volumes, as used by cameras, Windows and macOS | [exFAT driver 1.4.0](https://github.com/relan/exfat) | 7 |
+| Present a directory with different permissions | [bindfs 1.18.4](https://github.com/mpartel/bindfs) | 4 |
+
+On Linux a FUSE filesystem is a process fed by a kernel module. QNX is a
+microkernel: every filesystem is already a process that answers messages.
+QFuse is a `libfuse3.a` that turns those native messages into FUSE callbacks,
+so the filesystem's own code needs little or no change, and there is no kernel
+module and no shared daemon.
+
+```text
+Linux:  application -> kernel VFS -> fuse.ko -> /dev/fuse -> libfuse -> filesystem callbacks
+QNX:    application -> message pass ------------------------> QFuse  -> filesystem callbacks
+```
+
+## Why QNX is the right foundation for this
+
+The microkernel is what makes each of these possible, and each is tested
+here:
+
+- **A filesystem crash is a process exit.** Kill the filesystem and the kernel
+  removes its mount point; nothing else on the target is affected. With
+  `qfuse-mount --restart` the same path is served again by a new process,
+  about 0.1 s after `SIGKILL` in the final native runs on both emulated guests
+  (up to 0.5 s in earlier runs while the emulator host was busy).
+- **A stuck filesystem cannot hold its clients.** When a callback or its
+  server stalls, a client's wait ends at the client's own deadline, before the
+  callback returns. Unrelated files keep working, and status and stop still
+  answer because they do not go through the mount.
+- **Filesystem load stays at the filesystem's priority.** A priority-60 loop
+  waking every millisecond on the same CPU keeps its median wake-up latency
+  while lower-priority clients keep the filesystem busy, while a callback is
+  stalled, and when the filesystem is killed. See
+  [the measurement and its limits](docs/guide/verification.md#real-time-foundation).
 
 **Experimental, source-compatible subset of FUSE API 31. Root management; a Linux
 x86_64 SDK build host is required.** Verified on QNX 8.0 x86_64 and aarch64le in
-QEMU, including four-processor runs on both. Read the
+QEMU, including four-processor runs on both; no physical board has been tested.
+It makes no hard-real-time or safety claim. Read the
 [supported profile](docs/guide/profile.md) before porting an application. An optional
 [enforcing service profile](docs/guide/security.md) runs SSHFS/SSH under a
 dedicated non-root UID; it is verified on ARM QEMU and requires target-specific
 security-policy integration.
 
+New to this? The [codelab](docs/guide/codelab.md) ports the exFAT driver from
+scratch in about 30 minutes.
+
 ## Where it fits
 
-QNX 8.0's [discontinuation notice](https://www.qnx.com/developers/docs/relnotes8.0/com.qnx.doc.discontinuation_notice/topic/networking.html)
+Developers arriving at QNX know Linux tools, and several everyday ones are
+FUSE filesystems. QNX 8.0's [discontinuation notice](https://www.qnx.com/developers/docs/relnotes8.0/com.qnx.doc.discontinuation_notice/topic/networking.html)
 removes `fs-cifs` and directs users to compatible third-party SMBv3 clients;
-Qnet is also discontinued. QNX's [7.1 host-share guide](https://www.qnx.com/developers/docs/7.1/com.qnx.doc.adas.getting_started.overview/topic/mount_fs_to_image.html)
-documented mounting development folders with CIFS or NFS. Access to remote
-files remains useful when bringing software to a target.
+Qnet is also discontinued. The filesystems described in QNX 8.0's
+[System Architecture guide](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/fsys.html)
+are QNX 6 power-safe, DOS/FAT, Ext2, UDF, Squash and the compressed/trusted-disk
+layers; exFAT is not among them.
 
-QFuse gives developers a tested porting layer for high-level FUSE code. Its
-working SSHFS port mounts a server through authorized SSH/SFTP access with key
-authentication and a pinned host key, without configuring an NFS export. SSHFS
-provides an alternative host-share transport; it does not mount SMB shares or
-replace Qnet's distributed services. The optional bindfs port exercises another
-callback-based filesystem. Other FUSE projects require individual evaluation.
+QFuse gives developers a tested porting layer for high-level FUSE code. SSHFS
+mounts a server through authorized SSH/SFTP access with key authentication and
+a pinned host key, without configuring an NFS export; it does not mount SMB
+shares or replace Qnet's distributed services. The exFAT driver reads and
+writes volumes that macOS also accepts, from an image file or a QNX block
+device. bindfs exercises another callback-based filesystem. Other FUSE projects
+require individual evaluation.
 
 QNX's [NFS client](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.user_guide/topic/fsystems_NFS.html)
 and [VS Code Toolkit](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.qnxtoolkit.user_guide/topic/launching_an_application.html)
-still support established sharing and deployment workflows. QFuse's contribution
-is the QNX 8.0 FUSE porting layer, with SSHFS as one verified use. See
+still support established sharing and deployment workflows. See
 [background and prior art](docs/guide/background.md) for the historical context
 and the limits of the demand evidence.
 
@@ -76,7 +114,16 @@ Namespace work on independent canonical paths can proceed while a callback is
 stalled. Operations that overlap the affected path queue in arrival order, and
 their client waits remain interruptible. Shared third-party locks or transports
 can still block callbacks.
-Use `qfuse-mount stop --force /data/laptop` for explicit process-level recovery.
+Use `qfuse-mount stop --force /data/laptop` for explicit process-level recovery,
+or start the mount with `--restart` to have a filesystem that dies started again
+at the same path. [Usage](docs/guide/usage.md) covers both.
+
+An exFAT volume, from an image file or a block device such as QNX's
+`devb-loopback`:
+
+```sh
+qfuse-mount start /data/card -- /data/qfuse/mount.exfat-fuse /dev/lo0 /data/card
+```
 
 ## Build on a Linux SDK host
 
@@ -116,6 +163,14 @@ read its file, and stop it using your own SDK and target.
 
 - SSHFS reads and writes over authenticated SFTP, with host-key rejection and
   persistence after remount.
+- exFAT: format, write, rename, Unicode and case-insensitive names, four
+  concurrent clients and persistence across remount. A volume formatted by
+  macOS was written on QNX and then passed macOS's own `fsck_exfat`.
+- A killed filesystem is restarted at the same path; a requested stop stays
+  stopped.
+- A filesystem is never asked to remove a file whose handle it has not yet
+  released, as libfuse guarantees; found by the exFAT port and tested with a
+  dedicated fixture.
 - 51 named native-versus-mounted syscall cases compare semantic results, exact
   errno and deterministic content/metadata.
 - A 5,000-file native copy/diff, executable loading, handle lifetime,
@@ -198,7 +253,8 @@ locking, ownership, limits and failure behavior.
 Upstream projects, fetched by pinned URL and not copied into this repository:
 [libfuse 3.16.2](https://github.com/libfuse/libfuse) (the API being provided,
 its option parser and the hello/passthrough examples),
-[SSHFS 3.7.3](https://github.com/libfuse/sshfs) and
+[SSHFS 3.7.3](https://github.com/libfuse/sshfs),
+the [exFAT driver 1.4.0](https://github.com/relan/exfat) and
 [bindfs 1.18.4](https://github.com/mpartel/bindfs).
 
 Upstream hello and passthrough sources build unchanged. Passthrough selects the
@@ -208,6 +264,8 @@ for complete SFTP metadata. The latter lets native directory reads batch stats
 without enabling a positive-TTL permission cache.
 The optional bindfs 1.18.4 port mounts a permission-transformed view with the
 directory adapter and one QNX directory-open flag patch.
+The optional exFAT 1.4.0 port needs only a QNX branch in the driver's platform
+header; its FUSE code is unchanged.
 These are tested compatibility baselines, not a claim that every FUSE program
 or mount option works.
 

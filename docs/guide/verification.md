@@ -194,6 +194,12 @@ current core, each guest tested while the other was idle:
   architectures, including the wrong-host-key rejection and eight concurrent
   namespace clients.
 - [Rebuilt bindfs](../proof/current-bindfs.txt) on x86 with the current library.
+- [Release-before-removal, restart, real-time and exFAT gates](../proof/new-gates.txt)
+  on both architectures, and the [exFAT interchange with macOS](../proof/exfat-macos-roundtrip.txt)
+  on ARM. These are described in the last four sections of this page.
+- The [terminal recording](../proof/demo-current.txt) behind the narrated video:
+  a supervised SSHFS mount killed and restarted, a paused server, the exFAT
+  exchange with macOS and the real-time table, on ARM.
 
 Not repeated on the current core, and therefore scoped to earlier core
 revisions (`096aa6d` and before): the [optional enforcing service
@@ -284,3 +290,87 @@ clients are reaped about one second after `SIGKILL`, a new open still receives
 stall returns `EAGAIN` after one second with the descriptor closed
 ([bounded-close.txt](../proof/bounded-close.txt)). Transient pressure still
 queues: the close-pressure regression continues to pass.
+
+## Release before removal
+
+Porting the exFAT driver exposed a promise libfuse makes that QFuse did not
+keep. A client's close returns before the filesystem's release callback has
+run; an unlink or a replacing rename sent straight afterwards reached the
+filesystem while it still held the file's handle. Passthrough and SSHFS
+tolerate that. The exFAT driver aborts, as it is entitled to: libfuse never
+does it.
+
+`test-release-order` uses a fixture filesystem (`tests/order_fs.c`) that counts
+such requests and can make every release take 20 ms. Three clients create,
+close and unlink 60 files; a file is replaced by rename just after its close;
+a file is unlinked while open; and an unlink is sent while its file's release
+is queued behind a 400 ms one. Against the previous library the filesystem
+counted 57 of the 60 removals as arriving for a file it still held, and three
+of the four checks failed
+([release-order-before-arm.txt](../proof/release-order-before-arm.txt)). All
+four pass on both architectures now, with no such request
+([new-gates.txt](../proof/new-gates.txt)).
+
+## Restart after a crash
+
+`test-restart` starts the hello filesystem with `qfuse-mount start --restart`,
+kills it with `SIGKILL` twice, and requires the same path to be served again
+by a new process each time, with `status` reporting the restart. It then
+checks that a graceful stop and a forced stop are both final, and that a mount
+started without `--restart` stays down when killed. The previous launcher
+rejects the option. The first version passed on ARM and failed three of five
+checks on the faster x86 guest, where a stop issued just after a restart found
+the supervisor still holding the action lock
+([restart-before-x86.txt](../proof/restart-before-x86.txt)); the launcher now
+waits up to two seconds for an action in progress. Recovery took 97 ms on ARM and 84 ms on x86 in the final runs, and up to
+479 ms in earlier ARM runs while the emulator host was busy
+([new-gates.txt](../proof/new-gates.txt)); this is a functional figure, not a
+hardware one. Descriptors held on the dead instance are not recovered.
+
+## Real-time foundation
+
+`test-realtime` confines itself, a filesystem and six priority-10 clients to
+one CPU, beside a thread at priority 60 that sleeps for 1 ms in a loop, and
+records how late each wake-up is in four three-second phases: no filesystem
+activity, clients reading and listing continuously, the same with one callback
+held inside the filesystem, and after the filesystem is killed. QFuse serves
+each request at its client's priority, so the filesystem's work should never
+run ahead of the priority-60 thread.
+
+The check passes when the clients completed real work in the busy and stalled
+phases, the loop lost no wake-ups, and its median lateness in every phase is
+within 0.5 ms of the idle phase. It passes on both architectures. In the final
+runs the priority-60 medians for the four phases were 0.92, 0.67, 0.67 and
+0.81 ms on ARM and 1.07, 1.02, 1.02 and 1.06 ms on x86, about one clock tick,
+while the clients completed between 1,063 and 1,413 operations per phase
+([new-gates.txt](../proof/new-gates.txt)).
+
+What this does and does not show: it is the QNX scheduler doing its job, with
+QFuse not getting in its way by doing filesystem work at an elevated priority
+or holding the CPU with interrupts or locks the loop needs. The verdict uses
+medians because the guests are emulated: the 99th percentile and maximum are
+printed but follow the host's scheduling of the virtual CPU, as the
+[deadline investigation](../proof/deadline-investigation.txt) showed. It is not
+a worst-case latency measurement, and no hard-real-time claim is made. A
+second loop at priority 10 is printed for contrast only; the clients are
+mostly waiting for replies, so it is not always delayed.
+
+## exFAT
+
+`test-exfat` formats a 32 MiB image on the target with the ported `mkexfatfs`,
+mounts it through `qfuse-mount`, and checks reported size, a 300 KiB file
+across clusters, rename, a Unicode name, case-insensitive lookup with the
+original case preserved in listings, truncate, four concurrent client
+processes creating, verifying and deleting files, everything again after a
+clean stop and remount by a new driver process, and that a read-only mount
+refuses writes. It passes on both architectures
+([new-gates.txt](../proof/new-gates.txt)).
+
+Interchange was checked by hand on ARM: macOS formatted an exFAT image and
+wrote files to it; on QNX the image was attached with `devb-loopback` and
+mounted from `/dev/lo0`; QNX read the Mac's files and wrote its own; back on
+macOS, `fsck_exfat` reported the volume OK and the checksum of a 300 KB file
+written on QNX matched ([exfat-macos-roundtrip.txt](../proof/exfat-macos-roundtrip.txt)).
+No physical medium, Windows host or volume larger than 32 MiB was tested, and
+behaviour after a crash or forced stop mid-write is whatever the driver
+provides: a check may be needed.

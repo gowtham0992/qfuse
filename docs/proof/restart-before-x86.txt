@@ -1,0 +1,19 @@
+Restart test against the first --restart launcher on x86_64 (negative control)
+Author-run, 2026-11-20 UTC, QNX 8.0 x86_64, four-CPU QEMU guest. The first version of the
+supervised launcher passed on the slower ARM guest and failed here, reproducibly: the
+supervisor still held the action lock for up to 50 ms after the restarted filesystem began
+serving, so a stop issued in that window was refused, and a status query read the record
+while it was being rewritten. The launcher now waits up to two seconds for an action in
+progress. Expected to fail:
+
+qfuse-mount: startup state was interrupted; inspect the process before adopting it: Potentially recoverable i/o error
+PASS a killed filesystem process is started again and serves the same path
+INFO path served again 90 ms after SIGKILL
+PASS a second kill is recovered as well
+qfuse-mount: another mount action is in progress: Resource temporarily unavailable
+FAIL a requested graceful stop is not undone by the supervisor
+qfuse-mount: mount already managed: File exists
+FAIL a forced stop is not undone by the supervisor
+qfuse-mount: mount already managed: File exists
+FAIL without --restart a killed filesystem stays down
+exit=1

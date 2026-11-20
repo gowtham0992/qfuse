@@ -45,6 +45,15 @@ additional reservation before renaming an open file; they retain that reservatio
 through rollback or commit. Final hidden cleanup obtains the appropriate write
 lease and recomputes it if the node moved while waiting.
 
+A client's close returns before the filesystem's release callback has run.
+libfuse never passes unlink or rename a file whose handle it has not yet
+released, and real filesystems depend on that; the exFAT driver aborts
+otherwise. Each node therefore counts the filesystem handles that are opened
+and not yet released. An unlink, or a rename over an existing file, first
+waits up to 100 ms, holding no lease, for a release that is already on its
+way. If the file is still unreleased, or genuinely open, it is renamed to a
+hidden name and removed after its last release, as libfuse does.
+
 Directory snapshots reserve a subtree during collection. Noncanonical spellings
 use a conservative whole-namespace scope. Single-thread mode also uses a global
 exclusive lease. Ordinary descriptor duplication, paging-handle setup and local

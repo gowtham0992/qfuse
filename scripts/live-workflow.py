@@ -93,11 +93,11 @@ def build(arch):
     print(f'Built {arch}/hello in the laptop share. No deployment copy to QNX.')
 
 def target(command,arch):return sdk(['bash','/workspace/scripts/target-exec.sh',command],arch=arch)
-def mount(arch):
+def mount(arch,restart=False):
     sdk(['bash','/workspace/scripts/target-copy.sh','/home/qnx/qfuse-live/client/client_ed25519','/data/qfuse/live_ed25519'],arch=arch)
     sdk(['bash','/workspace/scripts/target-copy.sh','/home/qnx/qfuse-live/client/known_hosts','/data/qfuse/live_known_hosts'],arch=arch)
     sdk(['bash','/workspace/scripts/target-copy.sh','/home/qnx/qfuse-live/client/live_ssh_config','/data/qfuse/live_ssh_config'],arch=arch)
-    target('LD_LIBRARY_PATH=/data/qfuse/lib /data/qfuse/qfuse-mount sshfs -F /data/qfuse/live_ssh_config qfuse-laptop:/data /data/qfuse-laptop',arch)
+    target('LD_LIBRARY_PATH=/data/qfuse/lib /data/qfuse/qfuse-mount sshfs '+('--restart ' if restart else '')+'-F /data/qfuse/live_ssh_config qfuse-laptop:/data /data/qfuse-laptop',arch)
 
 def share_action(action):
     container=inspect(NAME)
@@ -106,12 +106,13 @@ def share_action(action):
     print({'cut':'Remote SFTP service paused; target control is independent.','restore':'Remote SFTP service restored.','down':'Live share stopped.'}[action])
 
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument('action',choices=['up','build','mount','run','status','stop','cut','restore','down'])
+parser.add_argument('action',choices=['up','build','mount','mount-restart','run','status','stop','cut','restore','down'])
 parser.add_argument('--arch',choices=['x86_64','aarch64le'],default='x86_64')
 a=parser.parse_args()
 if a.action=='up':up()
 elif a.action=='build':build(a.arch)
 elif a.action=='mount':mount(a.arch)
+elif a.action=='mount-restart':mount(a.arch,True)
 elif a.action=='run':target('/data/qfuse-laptop/'+a.arch+'/hello /data/qfuse-laptop/message.txt',a.arch)
 elif a.action=='status':target('/data/qfuse/qfuse-mount status /data/qfuse-laptop',a.arch)
 elif a.action=='stop':target('/data/qfuse/qfuse-mount stop --force /data/qfuse-laptop',a.arch)

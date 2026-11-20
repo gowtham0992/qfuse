@@ -61,3 +61,28 @@ This masks write permission bits in the view. It is not an export-security
 boundary for root or a replacement for a read-only mount. Bindfs's own options,
 unsupported callbacks and out-of-band backing changes require application-level
 review before broader use.
+
+## Optional exFAT port
+
+`make exfat` fetches the hash-locked [exFAT FUSE driver](https://github.com/relan/exfat)
+1.4.0 and compiles it, with its `mkexfatfs` formatter, against the installed
+package. The whole source change is seven lines of code: a QNX branch in the driver's
+`platform.h` for byte order and byte swapping (`patches/exfat-qnx.patch`).
+Nothing in the driver's FUSE code is changed. The driver is not thread-safe and
+asks for single-threaded operation (`-s`); QFuse then serializes its callbacks.
+
+On QNX, after deploying `mount.exfat-fuse` and `mkexfatfs`:
+
+```sh
+qfuse-mount start /data/card -- /data/qfuse/mount.exfat-fuse /dev/lo0 /data/card
+qfuse-mount stop /data/card
+```
+
+The volume can be a block device or an image file. It was exercised with an
+image file and with `/dev/lo0` from QNX's own `devb-loopback` driver, including
+a volume formatted and filled by macOS, written on QNX and then checked with
+macOS `fsck_exfat`. No SD card, USB stick or other physical medium has been
+tested. Stop the mount gracefully before removing a medium: the driver writes
+its allocation bitmap and directory entries on a clean stop, and a forced stop
+or a crash can leave the volume needing a check. exFAT has no Unix ownership or
+permission bits; the driver presents every file as owned by the mounting user.

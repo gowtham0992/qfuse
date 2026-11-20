@@ -1,0 +1,226 @@
+# Codelab: bring a Linux FUSE filesystem to QNX 8.0
+
+**You will** take a filesystem written for Linux's FUSE API, the
+[exFAT driver](https://github.com/relan/exfat), and run it on QNX 8.0 as a native
+resource manager. You will add seven lines to its source. Then you will kill
+it, watch QNX carry on, and have it restart itself.
+
+**Time:** about 30 minutes, most of it compiling.
+**You need:** your own activated QNX SDP 8.0 on a Linux x86_64 host, a QNX 8.0
+target you can reach as root (a `mkqnximage` QEMU guest is enough), and this
+repository.
+
+The same eight steps apply to any filesystem that uses the high-level FUSE API
+(`struct fuse_operations` and `fuse_main`). The last section is a checklist for
+your own.
+
+## 1. Why this works at all (2 min)
+
+On Linux, a FUSE filesystem is a user process that receives file requests from
+a kernel module through `/dev/fuse`. QNX never needed that module: on a
+microkernel every filesystem is already a user process. A QNX *resource
+manager* registers a path with `resmgr_attach()` and then receives `open`,
+`read`, `write` and `stat` as messages straight from the client.
+
+QFuse is a `libfuse3.a` that implements the FUSE API on top of that. The
+filesystem's code keeps calling `fuse_main()` and filling in the same callback
+table; underneath, QNX messages arrive instead of `/dev/fuse` packets.
+
+```text
+Linux:  application -> kernel VFS -> fuse.ko -> /dev/fuse -> libfuse -> your callbacks
+QNX:    application -> message pass ------------------------> QFuse  -> your callbacks
+```
+
+## 2. Build and install QFuse (10 min)
+
+```sh
+export QNX_SDP_ROOT=/opt/qnx800
+source "$QNX_SDP_ROOT/qnxsdp-env.sh"
+export QFUSE_ARCH=aarch64le          # or x86_64
+make install
+source scripts/target-config.sh
+echo "$QFUSE_INSTALL_PREFIX"
+```
+
+The install prefix now holds `lib/libfuse3.a`, the FUSE headers, a `fuse3.pc`
+file for pkg-config, and the target tools `bin/qfuse-mount` and
+`bin/qfuse-unmount`. Nothing is written into your SDP.
+
+## 3. Take inventory before you compile (3 min)
+
+Fetch the driver and look at what it asks of FUSE:
+
+```sh
+python3 scripts/fetch-exfat.py
+mkdir -p /tmp/exfat && tar -xzf .cache/exfat-1.4.0.tar.gz -C /tmp/exfat --strip-components=1
+cd /tmp/exfat
+sed -n '/^static struct fuse_operations/,/^};/p' fuse/main.c
+grep -n 'fuse_main\|"-s"' fuse/main.c
+```
+
+You are checking three things against the [supported profile](profile.md):
+
+| Question | exFAT driver | Result |
+| --- | --- | --- |
+| High-level API (`fuse_operations`, `fuse_main`)? Low-level `fuse_lowlevel_ops` is not supported. | High-level | Fine |
+| Which callbacks? | getattr, readdir, open, create, read, write, truncate, unlink, rmdir, mkdir, mknod, rename, utimens, chmod, chown, statfs, flush, fsync | All in the profile except mknod, which is never called: files are created through `create` |
+| Which mount options? | `allow_other`, `default_permissions`, `fsname=`, `ro`, and `-s` | All accepted |
+
+`-s` matters. This driver is not thread-safe and asks FUSE for single-threaded
+operation. QFuse honours that by serializing its callbacks, so you do not need
+to add locking to code you did not write.
+
+## 4. Compile, and meet the one real problem (5 min)
+
+The driver normally generates a `config.h` with autoconf. Three definitions are
+all it contains that matter here:
+
+```sh
+cat > libexfat/config.h <<'EOF'
+#define PACKAGE "exfat"
+#define VERSION "1.4.0"
+#define FUSE_USE_VERSION 30
+EOF
+export PKG_CONFIG_LIBDIR=$QFUSE_INSTALL_PREFIX/lib/pkgconfig
+qcc -Vgcc_nto$QFUSE_ARCH -std=gnu99 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Ilibexfat \
+    $(pkg-config --cflags fuse3) libexfat/*.c fuse/main.c $(pkg-config --libs fuse3) \
+    -o mount.exfat-fuse
+```
+
+It stops here:
+
+```text
+libexfat/platform.h:70:2: error: #error Unknown platform
+```
+
+That is the entire port. The driver needs to know the byte order and how to
+swap bytes, and has a branch per operating system. Add one for QNX, just above
+the `#else`:
+
+```c
+#elif defined(__QNXNTO__)
+
+#define exfat_bswap16(x) __builtin_bswap16(x)
+#define exfat_bswap32(x) __builtin_bswap32(x)
+#define exfat_bswap64(x) __builtin_bswap64(x)
+#define EXFAT_BYTE_ORDER __BYTE_ORDER__
+#define EXFAT_LITTLE_ENDIAN __ORDER_LITTLE_ENDIAN__
+#define EXFAT_BIG_ENDIAN __ORDER_BIG_ENDIAN__
+```
+
+Or apply the same change from this repository, then compile again, and build
+the formatter while you are there (it does not use FUSE at all):
+
+```sh
+patch -p1 < /path/to/qfuse/patches/exfat-qnx.patch
+qcc -Vgcc_nto$QFUSE_ARCH -std=gnu99 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Ilibexfat \
+    $(pkg-config --cflags fuse3) libexfat/*.c fuse/main.c $(pkg-config --libs fuse3) \
+    -o mount.exfat-fuse
+qcc -Vgcc_nto$QFUSE_ARCH -std=gnu99 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Ilibexfat \
+    libexfat/*.c mkfs/*.c -o mkexfatfs
+```
+
+Not one line of the driver's FUSE code changed. `make exfat` in this repository
+does all of step 3 and 4 for you, from a hash-checked download.
+
+## 5. Mount it on QNX (3 min)
+
+Copy `mount.exfat-fuse`, `mkexfatfs` and `$QFUSE_INSTALL_PREFIX/bin/qfuse-mount`
+to a directory on the target (the examples use `/data/qfuse`). Then, in a root
+shell on QNX:
+
+```sh
+cd /data/qfuse
+dd if=/dev/zero of=card.img bs=1024k count=32
+./mkexfatfs -n CARD card.img
+mkdir -p /data/card
+./qfuse-mount start /data/card -- /data/qfuse/mount.exfat-fuse /data/qfuse/card.img /data/card
+echo "exFAT on QNX" > "/data/card/Hello from QNX.txt"
+ls -l /data/card
+df -h /data/card
+```
+
+`qfuse-mount start` runs the filesystem in the background and returns once the
+path is actually being served. To use a block device instead of a file, QNX's
+own loopback driver gives you one: `devb-loopback loopback fd=/data/qfuse/card.img &`
+creates `/dev/lo0`, and you mount `/dev/lo0` in place of `card.img`.
+
+## 6. Look at what you made (2 min)
+
+```sh
+pidin -p mount.exfat-fuse
+./qfuse-mount status /data/card
+```
+
+It is one ordinary process with a handful of threads. No driver was loaded
+into a kernel, and nothing else on the system changed. `status` answers over a
+separate channel that does not go through the mounted folder, so it still works
+when the filesystem itself is stuck.
+
+## 7. Break it on purpose (3 min)
+
+This is the part that would be a bad day on a monolithic kernel. Find the
+process id in the status output and kill it mid-flight:
+
+```sh
+./qfuse-mount stop /data/card
+./qfuse-mount start --restart /data/card -- /data/qfuse/mount.exfat-fuse /data/qfuse/card.img /data/card
+./qfuse-mount status /data/card          # note the pid
+kill -9 <pid>
+sleep 1
+cat "/data/card/Hello from QNX.txt"      # served again, by a new process
+./qfuse-mount status /data/card          # "restarted 1 time(s)"
+```
+
+The kernel removed the dead process's mount point and cleaned up after it. With
+`--restart`, a small supervisor started the filesystem again at the same path.
+Programs that had files open on the old instance get an error and reopen; the
+rest of the target never noticed.
+
+A filesystem that *hangs* is handled differently, and without killing anything:
+a client can bound its own wait with a signal or QNX's `TimerTimeout()`, and
+QFuse ends that wait even though the stuck callback has not returned.
+`tests/test_stall.c` shows the exact calls.
+
+## 8. Stop cleanly (1 min)
+
+```sh
+./qfuse-mount stop /data/card
+```
+
+A graceful stop lets the driver write its allocation bitmap and directory
+entries. Copy `card.img` to a Mac and it attaches there as a normal exFAT
+volume (`hdiutil attach -imagekey diskimage-class=CRawDiskImage card.img`).
+
+## Checklist for your own filesystem
+
+1. **API level.** It must use the high-level API. Projects built on
+   `fuse_lowlevel_ops` are out of scope.
+2. **Callbacks and options.** Compare with the [supported profile](profile.md).
+   Extended attributes, file locking, `ioctl`, `poll` and `copy_file_range`
+   are not provided.
+3. **Compile with `pkg-config fuse3`** from the QFuse install prefix. Expect
+   the errors to be about the operating system (byte order, `d_type` in
+   directory entries, Linux-only headers), not about FUSE. For `d_type`, see the
+   directory adapter in the [porting guide](porting.md).
+4. **Start read-only.** Mount with `-o ro`, compare what QNX clients see with
+   the backing data, then enable writes.
+5. **Threading.** If the filesystem passes `-s`, callbacks are serialized. If
+   it does not, callbacks on different files really do overlap.
+6. **Test the unhappy paths:** a stalled callback, a killed process, a busy
+   stop, a remount, and several clients at once. The native tests in `tests/`
+   are templates. This port is why that last one is on the list: with four
+   concurrent clients the exFAT driver aborted, because QFuse could ask it to
+   delete a file a moment before telling it the file was closed. libfuse never
+   does that. The fix went into QFuse, not the driver, and
+   `tests/test_release_order.c` now holds every filesystem to the same rule.
+7. **Keep the patch small and say so upstream.** The three ports in this
+   repository add 7, 4 and 12 lines to their upstream sources.
+
+## What this does not give you
+
+QFuse is experimental: a tested subset of the API, root-managed mounts, verified
+in QEMU on x86_64 and aarch64le only. It makes no safety or hard-real-time
+claim, and a FUSE filesystem is not a replacement for a qualified QNX
+filesystem in a production system. It is a way to get the tools you already
+know onto a QNX target today.

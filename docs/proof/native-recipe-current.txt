@@ -1,9 +1,12 @@
 Current source rebuilt using the real QNX 8 SDK recurse.mk/common.mk/qtargets.mk recipe.
-Author-run, 2026-11-19 UTC, on the core recorded in core-builds.json, in a private
+Author-run, 2026-11-20 UTC, on the core recorded in core-builds.json, in a private
 Linux-native snapshot on the same author-owned SDK host; not independent adoption.
+Command: make -C integration/qnx-ports/qfuse QNX_PROJECT_ROOT=<snapshot>
+INSTALL_ROOT_nto=<private stage> install verify (both CPUs).
 
 PASS installed package: unchanged upstream hello and passthrough link using installed fuse3 and opt-in qfuse-dirent metadata.
 PASS native recipe target tools: aarch64le
 PASS installed package: unchanged upstream hello and passthrough link using installed fuse3 and opt-in qfuse-dirent metadata.
 PASS native recipe target tools: x86_64
-PASS current native recipe: both architectures install/verify; optional launcher also compiles for x86_64
+make exit=0
+Staged target tools for aarch64le and x86_64: qfuse-mount, qfuse-unmount

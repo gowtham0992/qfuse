@@ -15,7 +15,7 @@ source checkouts and source your own SDK:
 mkdir -p ~/qnx_workspace
 cd ~/qnx_workspace
 git clone https://github.com/gowtham0992/qfuse.git
-git -C qfuse checkout a77dd34d58c02bc1d72a60464b5b31319f970486
+git -C qfuse checkout f19f3f21a25542dd0512de4eb3f2343cf209923b
 # Use the build-files checkout containing this recipe.
 source ~/qnx800/qnxsdp-env.sh
 make -C build-files/ports/qfuse QNX_PROJECT_ROOT="$PWD/qfuse" \

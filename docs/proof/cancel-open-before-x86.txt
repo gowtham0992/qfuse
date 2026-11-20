@@ -1,7 +1,7 @@
 Expected negative controls: interrupted opens and a stale launcher record against the previous build.
 Author-run, QNX 8.0 x86_64, four-CPU QEMU guest, 2026-11-19 UTC.
 qfuse-inflight and qfuse-mount were built from the current tests with the core and
-launcher sources of public revision 204b669 (src/ stashed for the build).
+launcher sources of public revision a8e5c24 (src/ stashed for the build).
 Tests: test-cancel-open (QFUSE_INFLIGHT_BINARY) and test-launcher-stale (QFUSE_MOUNT_BINARY).
 
 getattr: the file was created after the client was interrupted

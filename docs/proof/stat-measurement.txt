@@ -4,7 +4,7 @@ QNX 8.0 aarch64le, four vCPUs, 512 MiB, QEMU 8.2.2 MTTCG; OpenSSH internal-sftp 
 ARM64 container serving a Mac bind mount over loopback; 10 x 500 files of 97 bytes.
 Host: Apple M4 under other desktop load (load average 3.7-4.3 at run start).
 Only the SSHFS executable differed between runs; the QFuse core is statically linked:
-  before  cksum 566384156 633104  (core of public revision 50c69d8)
+  before  cksum 566384156 633104  (core of public revision 299aac7)
   after   cksum 1613027976 635144 (current core)
 Order: after, before, after, before. One measurement each, no cache flush. The runner
 recorded git HEAD 93f44d7 with the core change uncommitted; the binary checksums

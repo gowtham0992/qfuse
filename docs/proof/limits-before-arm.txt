@@ -1,6 +1,6 @@
 Expected negative control: limits and open edge cases against the previous server.
 Author-run, QNX 8.0 aarch64le, four-CPU QEMU guest, 2026-11-19 UTC.
-Server: qfuse-inflight built from public revision a76f1d8 (cksum 370877031 315280).
+Server: qfuse-inflight built from public revision 5c0e5ea (cksum 370877031 315280).
 Test: test-limits (added after that revision), 36 s.
 
 read-only open with O_TRUNC by a reader: native opened=1 errno=0 wrote=0 exists=1 size=10 mode=644; mounted opened=0 errno=9 wrote=0 exists=1 size=10 mode=644

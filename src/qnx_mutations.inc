@@ -453,7 +453,7 @@ static int hide_open(struct qf_request *r, const char *path, struct hidden_chang
     memset(change, 0, sizeof(*change));
     struct node *node = NULL;
     for (struct node *n = server.nodes; n; n = n->next)
-        if (!n->retired && !n->hidden && n->opens && !strcmp(n->path, path)) {
+        if (!n->retired && !n->hidden && (n->opens || n->handles) && !strcmp(n->path, path)) {
             node = n;
             break;
         }

@@ -1,0 +1,230 @@
+/* SPDX-License-Identifier: MIT
+ * qfuse-mount --restart: a filesystem process that dies is started again and
+ * serves the same path; a requested stop, graceful or forced, stays stopped;
+ * an unsupervised mount is not restarted.
+ */
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#define MOUNTER "/data/qfuse/qfuse-mount"
+#define HELLO "/data/qfuse/qfuse-hello"
+/* Mirrors the head of the launcher's private record (src/mount.c). */
+struct record_head {
+    uint32_t magic, version, pid, channel;
+};
+static char root[] = "/data/qfuse-restart.XXXXXX";
+static char state[512], mount[512];
+static int failures, quiet;
+#define CHECK(x)                                                                                   \
+    do {                                                                                           \
+        if (!(x)) {                                                                                \
+            fprintf(stderr, "FAIL restart line %d: %s errno=%d\n", __LINE__, #x, errno);           \
+            exit(1);                                                                               \
+        }                                                                                          \
+    } while (0)
+static uint64_t now(void)
+{
+    struct timespec t;
+    CHECK(!clock_gettime(CLOCK_MONOTONIC, &t));
+    return (uint64_t)t.tv_sec * 1000000000ULL + t.tv_nsec;
+}
+static void nap(long ms)
+{
+    struct timespec t = {ms / 1000, (ms % 1000) * 1000000L};
+    nanosleep(&t, NULL);
+}
+static void verdict(int ok, const char *text)
+{
+    printf("%s %s\n", ok ? "PASS" : "FAIL", text);
+    failures += !ok;
+}
+/* Runs the launcher; returns its exit code and optionally its standard output. */
+static int run(const char *const argv[], char *out, size_t size)
+{
+    int fds[2];
+    CHECK(!pipe(fds));
+    pid_t child = fork();
+    CHECK(child >= 0);
+    if (!child) {
+        close(fds[0]);
+        dup2(fds[1], STDOUT_FILENO);
+        if (quiet)
+            dup2(fds[1], STDERR_FILENO);
+        close(fds[1]);
+        setenv("QFUSE_STATE_DIR", state, 1);
+        const char *binary = getenv("QFUSE_MOUNT_BINARY");
+        execv(binary ? binary : argv[0], (char *const *)argv);
+        _exit(127);
+    }
+    close(fds[1]);
+    size_t used = 0;
+    char sink[256];
+    for (;;) {
+        ssize_t n = read(fds[0], out && used + 1 < size ? out + used : sink,
+                         out && used + 1 < size ? size - 1 - used : sizeof(sink));
+        if (n <= 0)
+            break;
+        if (out && used + 1 < size)
+            used += (size_t)n;
+    }
+    if (out)
+        out[used] = 0;
+    close(fds[0]);
+    int status;
+    CHECK(waitpid(child, &status, 0) == child);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
+}
+static int start(int restart)
+{
+    const char *supervised[] = {MOUNTER, "start", "--restart", mount, "--", HELLO, "-f", mount, NULL};
+    const char *plain[] = {MOUNTER, "start", mount, "--", HELLO, "-f", mount, NULL};
+    return run(restart ? supervised : plain, NULL, 0);
+}
+static int stop(int force)
+{
+    const char *forced[] = {MOUNTER, "stop", "--force", mount, NULL};
+    const char *graceful[] = {MOUNTER, "stop", mount, NULL};
+    return run(force ? forced : graceful, NULL, 0);
+}
+static pid_t served_by(void)
+{
+    DIR *d = opendir(state);
+    CHECK(d);
+    struct dirent *e;
+    pid_t pid = 0;
+    while ((e = readdir(d))) {
+        size_t n = strlen(e->d_name);
+        if (n < 7 || strcmp(e->d_name + n - 6, ".state"))
+            continue;
+        char path[768];
+        snprintf(path, sizeof(path), "%s/%s", state, e->d_name);
+        struct record_head head;
+        int fd = open(path, O_RDONLY);
+        if (fd >= 0 && read(fd, &head, sizeof(head)) == (ssize_t)sizeof(head))
+            pid = (pid_t)head.pid;
+        if (fd >= 0)
+            close(fd);
+    }
+    closedir(d);
+    return pid;
+}
+static int serving(void)
+{
+    char path[768], text[32] = {0};
+    snprintf(path, sizeof(path), "%s/hello", mount);
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    ssize_t n = read(fd, text, sizeof(text) - 1);
+    close(fd);
+    return n > 0 && !strncmp(text, "Hello", 5);
+}
+/* Waits until the mount is served by a process other than `previous`. */
+static int recovered(pid_t previous, uint64_t limit_ns, uint64_t *took)
+{
+    uint64_t started = now();
+    while (now() - started < limit_ns) {
+        pid_t current = served_by();
+        if (current && current != previous && !kill(current, 0) && serving()) {
+            *took = now() - started;
+            return 1;
+        }
+        nap(20);
+    }
+    return 0;
+}
+static int stays_down(void)
+{
+    for (int i = 0; i < 30; i++) {
+        if (serving())
+            return 0;
+        nap(100);
+    }
+    return 1;
+}
+static void cleanup(void)
+{
+    quiet = 1; /* the mount is usually already stopped */
+    if (mount[0])
+        (void)stop(1);
+    char path[768];
+    DIR *d = opendir(state);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)))
+            if (e->d_name[0] != '.') {
+                snprintf(path, sizeof(path), "%s/%s", state, e->d_name);
+                unlink(path);
+            }
+        closedir(d);
+    }
+    rmdir(state);
+    rmdir(mount);
+    rmdir(root);
+}
+static void timeout_test(int n)
+{
+    (void)n;
+    _exit(124);
+}
+int main(void)
+{
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    signal(SIGALRM, timeout_test);
+    alarm(120);
+    CHECK(mkdtemp(root));
+    atexit(cleanup);
+    snprintf(state, sizeof(state), "%s/run", root);
+    snprintf(mount, sizeof(mount), "%s/mnt", root);
+    CHECK(!mkdir(state, 0700) && !mkdir(mount, 0700));
+
+    CHECK(start(1) == 0 && serving());
+    pid_t first = served_by();
+    CHECK(first > 0 && !kill(first, SIGKILL));
+    uint64_t took = 0;
+    int back = recovered(first, 10000000000ULL, &took);
+    pid_t second = back ? served_by() : 0;
+    char status[1024] = "";
+    const char *query[] = {MOUNTER, "status", mount, NULL};
+    /* The path is served a moment before the new instance is fully recorded. */
+    int reported = 0;
+    for (int i = 0; back && !reported && i < 40; i++) {
+        reported = run(query, status, sizeof(status)) == 0 &&
+                   strstr(status, "restarted 1 time(s)") != NULL;
+        if (!reported)
+            nap(50);
+    }
+    if (!back || !reported)
+        fprintf(stderr, "recovered=%d status says: %s\n", back, status);
+    verdict(back && reported,
+            "a killed filesystem process is started again and serves the same path");
+    if (back)
+        printf("INFO path served again %llu ms after SIGKILL\n",
+               (unsigned long long)(took / 1000000));
+
+    int again = back && !kill(second, SIGKILL) && recovered(second, 10000000000ULL, &took);
+    verdict(again, "a second kill is recovered as well");
+
+    int stopped = again && stop(0) == 0 && stays_down();
+    verdict(stopped, "a requested graceful stop is not undone by the supervisor");
+
+    int forced = start(1) == 0 && serving() && stop(1) == 0 && stays_down();
+    verdict(forced, "a forced stop is not undone by the supervisor");
+
+    int plain = start(0) == 0 && serving();
+    pid_t unsupervised = plain ? served_by() : 0;
+    plain = plain && unsupervised > 0 && !kill(unsupervised, SIGKILL) && stays_down();
+    verdict(plain, "without --restart a killed filesystem stays down");
+    alarm(0);
+    return failures ? 1 : 0;
+}

@@ -41,6 +41,8 @@ struct node {
     int hidden;
     /* pins: holders that keep this node across a released state lock. */
     unsigned opens, physical_ocbs, pins;
+    /* Filesystem handles opened and not yet released; outlives the client's close. */
+    unsigned handles;
     pthread_mutex_t operation_mutex;
     struct node *next;
     struct node *hash_next;
@@ -280,6 +282,8 @@ static void free_ocb_actual(iofunc_ocb_t *base)
                 qf_releasedir(&f->opener, f->node->path, &f->handle->fi);
             else
                 qf_release(&f->opener, f->node->path, &f->handle->fi);
+            if (f->node->handles)
+                f->node->handles--;
             atomic_fetch_add(&operation_epoch, 1);
         }
         free(f->handle);
@@ -599,6 +603,7 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         /* The client has gone: attaching would bind a descriptor nobody holds.
          * Release whatever the filesystem opened or created on its behalf. */
         f->handle->opened = !S_ISLNK(st.st_mode) && !handle_free;
+        f->node->handles += f->handle->opened;
         free_ocb(&f->base);
         error = ECANCELED;
         goto done;
@@ -609,6 +614,7 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         goto done;
     }
     f->handle->opened = !S_ISLNK(st.st_mode) && !handle_free;
+    f->node->handles += f->handle->opened;
     error = iofunc_ocb_attach(ctp, msg, &f->base, &n->attr, NULL);
     if (!error) {
         n->opens++;
@@ -978,6 +984,34 @@ static int io_close(resmgr_context_t *ctp, void *reserved, iofunc_ocb_t *base)
 REJECT_IO(io_lock, io_lock_t, ENOSYS)
 REJECT_IO(io_acl, io_acl_t, ENOSYS)
 
+/* libfuse never hands unlink or rename a file whose handle it has not yet
+ * released, and filesystems rely on that. A client's close returns before the
+ * release callback has run, so the ordinary close-then-remove sequence can
+ * arrive in between. Give a release that is already on its way a moment to
+ * finish, before any path lease is taken. One that still has not finished is
+ * handled like a file that is open: it is hidden and removed after release. */
+#define SETTLE_NS 100000000ULL
+static void settle_releases(const char *path)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    uint64_t end = (uint64_t)t.tv_sec * 1000000000ULL + (uint64_t)t.tv_nsec + SETTLE_NS;
+    while (!request_cancelled()) {
+        state_lock();
+        int pending = 0;
+        for (struct node *n = server.nodes; n; n = n->next)
+            if (!n->retired && !n->hidden && !strcmp(n->path, path)) {
+                pending = !n->opens && n->handles;
+                break;
+            }
+        state_unlock();
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        if (!pending || (uint64_t)t.tv_sec * 1000000000ULL + (uint64_t)t.tv_nsec >= end)
+            return;
+        struct timespec pause = {0, 1000000};
+        nanosleep(&pause, NULL);
+    }
+}
 static int namespace_connect(resmgr_context_t *c)
 {
     if (c->info.srcmsglen < (ssize_t)offsetof(struct _io_connect, path))
@@ -986,6 +1020,9 @@ static int namespace_connect(resmgr_context_t *c)
     int e = connect_path(c, &c->msg->connect, path);
     if (e)
         return e;
+    if (c->msg->connect.subtype == _IO_CONNECT_UNLINK ||
+        c->msg->connect.subtype == _IO_CONNECT_RENAME)
+        settle_releases(path);
     const char *paths[] = {path, from};
     unsigned count = 1;
     if (c->msg->connect.subtype == _IO_CONNECT_RENAME) {
@@ -1291,10 +1328,9 @@ static int run_loop(struct fuse *f, unsigned workers)
     server.session.callback_resume = callback_resume;
     f->loop_thread = pthread_self();
     f->running = 1;
-    fprintf(
-        stderr,
-        "QFuse: serving with %u minimum receiver(s); concurrent callbacks, per-file operation locking\n",
-        workers);
+    fprintf(stderr, "QFuse: serving with %u minimum receiver(s); %s\n", workers,
+            workers == 1 ? "callbacks serialized (-s)"
+                         : "concurrent callbacks, per-file operation locking");
     status = serve_pool(workers);
     f->running = 0;
 restore:

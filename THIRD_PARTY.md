@@ -67,6 +67,14 @@ open; the separate directory-entry adapter remains MIT. Build copies and combine
 executables stay private. Redistributing a combined executable requires preserving
 bindfs's applicable license and corresponding source.
 
+## Optional exFAT baseline
+
+`exfat.lock.json` pins the exFAT FUSE driver 1.4.0 (relan/exfat) by commit and
+archive hash. The driver and its `mkexfatfs` tool retain GPL-2.0-or-later terms.
+The QNX patch adds a QNX branch to `libexfat/platform.h`. Build copies and
+combined executables stay private. Redistributing a combined executable requires
+preserving the driver's license and corresponding source.
+
 The libffi build selects its existing executable-memory allocator using
 `FFI_MMAP_EXEC_WRIT=1`; its generic malloc fallback cannot execute closures on the
 tested QNX target. No configure test result is replaced by this port setting.

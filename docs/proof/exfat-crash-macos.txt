@@ -1,0 +1,20 @@
+exFAT volume after the driver was killed mid-write, checked on macOS
+Author-run, 2026-11-21 UTC. test-exfat-crash was run on the QNX 8.0 aarch64le guest with
+QFUSE_EXFAT_KEEP=1, which keeps the image of its last run: three kills in the middle of a write,
+a client that only writes and closes, and no check before the restarts. The 32 MiB image was
+copied to the macOS host (same cksum on both sides: 264459564 33554432), attached without
+mounting, and checked with Apple's fsck_exfat -n. Nine files had been completed and three were
+being written when the driver was killed; all twelve names are present.
+An image file, not a physical medium; a killed process, not a power failure.
+
+PASS exFAT killed mid-write three times: checked and served again each time, every synced file intact, volume passes its check afterwards
+PASS the same with a client that only writes and closes: every closed file intact, volume passes its check afterwards
+INFO no check, files only closed: 3 of 3 kills recovered; 9 files completed, 0 not intact; read-only check afterwards: no errors
+
+Mac $ fsck_exfat -n /dev/diskN
+** Checking upper case translation table.
+** Checking file system hierarchy.
+** Checking active bitmap.
+** Rechecking main boot region.
+** Rechecking alternate boot region.
+** The volume CRASH appears to be OK.

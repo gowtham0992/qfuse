@@ -322,38 +322,133 @@ rejects the option. The first version passed on ARM and failed three of five
 checks on the faster x86 guest, where a stop issued just after a restart found
 the supervisor still holding the action lock
 ([restart-before-x86.txt](../proof/restart-before-x86.txt)); the launcher now
-waits up to two seconds for an action in progress. Recovery took 97 ms on ARM and 84 ms on x86 in the final runs, and up to
-479 ms in earlier ARM runs while the emulator host was busy
-([new-gates.txt](../proof/new-gates.txt)); this is a functional figure, not a
-hardware one. Descriptors held on the dead instance are not recovered.
+waits up to two seconds for an action in progress. Recovery took 99 ms on ARM
+and 98 ms on x86 in the final runs, and up to 479 ms in earlier ARM runs
+while the emulator host was busy ([new-gates.txt](../proof/new-gates.txt));
+this is a functional figure, not a hardware one. Descriptors held on the dead
+instance are not recovered.
+
+A stateless filesystem can simply be started again. One that keeps state on a
+disk should be checked first, so `--restart` takes `--check COMMAND`: the
+supervisor runs the command before every restart and serves the mount again
+only if it succeeds. Two more checks cover this: a passing command runs exactly
+once before the restart, and a failing one leaves the mount down, with `status`
+reporting the command's exit status and `stop` clearing the state. The previous
+launcher rejects `--check`
+([fuse-contract-before-arm.txt](../proof/fuse-contract-before-arm.txt)).
+
+### exFAT killed while writing
+
+`test-exfat-crash` mounts an exFAT volume with
+`--restart --check "exfatfsck -p <volume>"`, using the checker from the same
+upstream project, and kills the driver with `SIGKILL` three times while a
+client is in the middle of writing a 192 KiB file. It does this twice: with a
+client that calls `fsync` on every file, and with one that only writes and
+closes. Each time the volume is checked and served again, every file completed
+before a kill reads back byte for byte, a new file can be written, and after a
+clean stop the volume passes a read-only check. The file being written at each
+kill was left empty, or had no entry yet. Recovery, including the check, took at
+most 340 ms on ARM and 263 ms on x86
+([new-gates.txt](../proof/new-gates.txt)).
+
+The same kills with no check before the restart also left a volume that passes
+its check. So in this test the check found nothing to repair: this driver
+writes a file's entry and the allocation bitmap whenever a file is closed or
+synced, and that held up. The check is there for the cases a test does not
+reach. After the run an image was copied to macOS, where `fsck_exfat` accepted
+it ([exfat-crash-macos.txt](../proof/exfat-crash-macos.txt)).
+
+What this does not show: a killed process is not a power failure. The system
+kept running, so everything the driver had written reached the volume. Losing
+power also involves the storage and its caches, and no physical medium was
+tested.
+
+## libfuse behaviour that filesystems rely on
+
+`test-compat` uses a fixture filesystem (`tests/compat_fs.c`) that records what
+it is given. It was written after an adversarial review of this project, done
+with a second AI model, pointed at places where a reimplementation of libfuse
+typically differs from the original; each point was checked against the code
+before anything was changed. Six of its
+seven checks failed on the previous library
+([fuse-contract-before-arm.txt](../proof/fuse-contract-before-arm.txt)) and all
+pass now on both architectures:
+
+- **One client call is completed in full.** A single 300,000-byte `write` and
+  `read` used to return 65,536, the size of one message. They now return
+  300,000, in callbacks of at most 64 KiB, as a native filesystem and Linux
+  FUSE do. Appending writes and reads that reach the end of the file are
+  covered.
+- **`init` is told real values.** It used to receive an all-zero
+  `fuse_conn_info`; it now gets protocol 7.38, `max_write` and `max_read` of
+  64 KiB and `FUSE_CAP_READDIRPLUS`.
+- **`readdir` is asked for attributes.** A filesystem that follows the FUSE 3
+  convention and supplies attributes only when passed `FUSE_READDIR_PLUS` was
+  never asked. It is asked now whenever the client requested attributes with
+  the names.
+- **Create without a `create` callback.** A filesystem with `mknod` and `open`
+  only could not create files. QFuse now does what the Linux kernel does:
+  `mknod`, then `open` without the creation flags.
+- **rmdir after close and unlink.** When a file's release was still queued, its
+  unlink hid the file inside the directory and an immediate `rmdir` failed with
+  `ENOTEMPTY`. `rmdir` now waits up to 100 ms for that release, like unlink.
+- **direct_io with size 0** already worked and still does: a file that reports
+  size 0 and sets `direct_io` is read to the end of its content.
+
+`test-lifecycle` gained one more: after a program has been run from the mount
+and has exited, an ordinary unmount used to fail with a general "busy". It now
+fails with `ETXTBSY` while the system's memory manager still holds the image,
+and the tools say so; it succeeds once that reference is dropped.
+
+Two behaviours that the review raised turned out to be the same on Linux and are documented
+rather than changed: names are matched exactly, so on case-insensitive exFAT
+removing an open file through a different spelling reaches the driver, which
+aborts on Linux as well ([linux-case-variant.txt](../proof/linux-case-variant.txt));
+and releases run one at a time. See
+[the supported profile](profile.md#behaviour-shared-with-linux-fuse).
 
 ## Real-time foundation
 
-`test-realtime` confines itself, a filesystem and six priority-10 clients to
-one CPU, beside a thread at priority 60 that sleeps for 1 ms in a loop, and
-records how late each wake-up is in four three-second phases: no filesystem
-activity, clients reading and listing continuously, the same with one callback
-held inside the filesystem, and after the filesystem is killed. QFuse serves
-each request at its client's priority, so the filesystem's work should never
-run ahead of the priority-60 thread.
+`test-realtime` confines itself, a filesystem and four priority-10 clients to
+one CPU, beside two identical threads, one at priority 60 and one at priority
+10, that each ask to run every millisecond and record how late they do. The
+filesystem (`tests/busy_fs.c`) uses 5 ms of processor time for every read, as
+one that decompresses or decrypts would. There are four three-second phases: no
+filesystem activity, clients reading continuously, the same with one callback
+held inside the filesystem, and after the filesystem is killed.
 
-The check passes when the clients completed real work in the busy and stalled
-phases, the loop lost no wake-ups, and its median lateness in every phase is
-within 0.5 ms of the idle phase. It passes on both architectures. In the final
-runs the priority-60 medians for the four phases were 0.92, 0.67, 0.67 and
-0.81 ms on ARM and 1.07, 1.02, 1.02 and 1.06 ms on x86, about one clock tick,
-while the clients completed between 1,063 and 1,413 operations per phase
-([new-gates.txt](../proof/new-gates.txt)).
+QNX runs a resource manager's work at the priority of the client that asked
+for it, and QFuse keeps that, so three things are checked:
+
+1. Every callback ran at priority 10, the clients' priority.
+2. The load is real: the priority-10 loop, which has to take turns with that
+   work, is at least 1 ms later than when the system was quiet.
+3. The priority-60 loop lost no turns and its median lateness in every phase
+   is within 0.5 ms of the quiet phase.
+
+All three pass on both architectures. In the final runs:
+
+| Median lateness, µs | quiet | busy | one callback stalled | killed |
+| --- | ---: | ---: | ---: | ---: |
+| ARM, priority 60 | 432 | 297 | 293 | 264 |
+| ARM, priority 10 | 322 | 2,227 | 2,237 | 286 |
+| x86, priority 60 | 415 | 323 | 298 | 365 |
+| x86, priority 10 | 271 | 2,238 | 2,201 | 189 |
+
+The loops use QNX high-resolution timers, so these figures are not rounded to
+the 1 ms tick ([new-gates.txt](../proof/new-gates.txt)).
 
 What this does and does not show: it is the QNX scheduler doing its job, with
 QFuse not getting in its way by doing filesystem work at an elevated priority
-or holding the CPU with interrupts or locks the loop needs. The verdict uses
-medians because the guests are emulated: the 99th percentile and maximum are
-printed but follow the host's scheduling of the virtual CPU, as the
+or holding the CPU with interrupts or locks the loop needs. A client at a
+higher priority would have its filesystem work run at that priority; the
+designer chooses. The verdicts use medians because the guests are emulated:
+the 99th percentile and maximum are printed but follow the host's scheduling
+of the virtual CPU, as the
 [deadline investigation](../proof/deadline-investigation.txt) showed. It is not
-a worst-case latency measurement, and no hard-real-time claim is made. A
-second loop at priority 10 is printed for contrast only; the clients are
-mostly waiting for replies, so it is not always delayed.
+a worst-case latency measurement, and no hard-real-time claim is made. An
+earlier version of this test used a filesystem that mostly waited for I/O; its
+priority-10 loop was not delayed, so it showed no contrast and was replaced.
 
 ## exFAT
 
@@ -371,6 +466,6 @@ wrote files to it; on QNX the image was attached with `devb-loopback` and
 mounted from `/dev/lo0`; QNX read the Mac's files and wrote its own; back on
 macOS, `fsck_exfat` reported the volume OK and the checksum of a 300 KB file
 written on QNX matched ([exfat-macos-roundtrip.txt](../proof/exfat-macos-roundtrip.txt)).
-No physical medium, Windows host or volume larger than 32 MiB was tested, and
-behaviour after a crash or forced stop mid-write is whatever the driver
-provides: a check may be needed.
+No physical medium, Windows host or volume larger than 32 MiB was tested.
+Killing the driver in the middle of a write is covered
+[above](#exfat-killed-while-writing).

@@ -1,0 +1,33 @@
+Negative control: the 2026-11-21 tests against the previous library and launcher
+Author-run, 2026-11-21 UTC, QNX 8.0 aarch64le, four-CPU QEMU guest. The library, launcher and
+fixtures were built from the previous revision's src/ and include/ with the current tests, and
+copied over the deployed ones for this run only; the current build was deployed again and
+checksum-matched afterwards. errno 93 is ENOTEMPTY and errno 16 is EBUSY on QNX.
+Compare with the same tests in new-gates.txt.
+
+-- test-compat
+INFO init was told protocol 0.0, max_write 0, max_read 0
+FAIL init: the filesystem is told a protocol revision and real transfer sizes
+FAIL create: a filesystem with mknod and open but no create can create files
+FAIL readdir: a client that wants attributes makes QFuse ask the filesystem for them
+PASS direct_io: a file that reports size 0 is read to the end of its content
+INFO one write of 300000 returned 65536, one read of 300000 returned 65536; largest callback: write 65536, read 65536
+FAIL large transfers: one read or write call is completed in full, in callbacks no larger than the filesystem was told
+FAIL append: a large appending write lands whole at the end of the file
+INFO rmdir right after close and unlink failed with errno 93
+FAIL rmdir: a directory can be removed right after the file in it was closed and unlinked, with its release still queued
+exit=1
+
+-- test-restart (the previous launcher rejects --check with its usage text)
+PASS a killed filesystem process is started again and serves the same path
+INFO path served again 88 ms after SIGKILL
+PASS a second kill is recovered as well
+PASS a requested graceful stop is not undone by the supervisor
+PASS a forced stop is not undone by the supervisor
+PASS without --restart a killed filesystem stays down
+FAIL a check that passes runs once before the restart, and the path is served again
+FAIL a check that fails keeps the filesystem down, status says why, and stop clears it
+
+-- test-lifecycle (last check)
+plain unmount after running a program failed with errno 16
+FAIL lifecycle line 202: reason == ETXTBSY errno=16 (Resource busy)

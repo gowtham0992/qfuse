@@ -8,24 +8,28 @@ boards and independent developer reproduction require their own verification.
 | --- | --- |
 | Mounting | Root management; default root server or an explicitly kernel-authorized service UID, canonical absolute mount paths, one filesystem per process. Foreground execution, with optional background supervision through qfuse-mount. |
 | Objects | Regular files, directories and symlinks. |
-| Operations | getattr, readdir, open/create/read/write/truncate, unlink/mkdir/rmdir/rename, symlink/readlink, chmod/chown, utimens, statfs and supplied flush/fsync callbacks. |
+| Operations | getattr, readdir, open/create/read/write/truncate, unlink/mkdir/rmdir/rename, symlink/readlink, chmod/chown, utimens, statfs and supplied flush/fsync callbacks. A filesystem without `create` is given `mknod` and then `open`. |
+| Negotiation | `init` is told protocol 7.38, `max_write` and `max_read` of 64 KiB and the one capability provided, `FUSE_CAP_READDIRPLUS`. `readdir` is passed `FUSE_READDIR_PLUS` when the client asked for attributes with the names. |
 | Handles | Read/write offsets, pread/pwrite, descriptor duplication, stable handles over supported rename/unlink/replacement and loader/pager references. A file is released before the filesystem is asked to remove or replace it. |
 | Credentials | Kernel-authenticated caller UID/GID/PID, parent search permissions and native owner/group/mode checks. Set-user-ID execution is disabled. |
 | Execution | Native ELF loading through QNX's mmap helper. Actual passthrough and SSHFS execution are tested. |
-| Failure | Client signal/timeouts, ordinary busy/idle unmount, explicit forced detach and process-level recovery, with optional restart of a filesystem process that dies. |
+| Failure | Client signal/timeouts, ordinary busy/idle unmount, explicit forced detach and process-level recovery, with optional restart of a filesystem process that dies and an optional check before each restart. |
 
 ## Resource and concurrency limits
 
 The default profile admits 32 ordinary requests, retains at most 1,024 physical
 OCBs including deferred cleanup, indexes at most 8,192 namespace nodes, limits a
-directory snapshot to 1 MiB and individual data messages to 64 KiB. When the
+directory snapshot to 1 MiB and each read or write callback to 64 KiB. When the
 node index is full, idle entries (no open, mapped or in-progress use) are
 dropped, removed paths first and then the least recently added; without
 `use_ino`, a dropped path receives a new inode number when it is next looked up,
 so inode identity is stable only while a file is held open. A directory too large
 for its snapshot to carry per-entry metadata is listed without that metadata and
-clients fall back to individual `stat` calls. Larger client
-transfers use normal partial I/O. Admission exhaustion returns `EAGAIN`. New opens fail when the physical
+clients fall back to individual `stat` calls. A client read or write larger
+than 64 KiB is completed inside QFuse in several callbacks, so one call returns
+the full count as it does on a native filesystem, up to 1 GiB per call; a
+callback error after some data has moved is reported as the data moved.
+Admission exhaustion returns `EAGAIN`. New opens fail when the physical
 OCB budget is exhausted. The request pool can grow to 64 threads. Admitted
 requests use at most 32 and queued closes at most 16, leaving receivers for
 descriptor lifecycle and control messages.
@@ -100,6 +104,31 @@ process holding several flush-capable descriptors on a saturated mount can
 therefore take up to one second per descriptor to exit. Explicit fsync and
 ordinary synchronous flush errors remain visible to callers; a deferred flush
 cannot report an error to an already closed descriptor.
+
+## Behaviour shared with Linux FUSE
+
+These are properties of the FUSE model that QFuse reproduces rather than
+improves on. Each is the same with libfuse on Linux.
+
+- **Names are matched exactly.** QFuse, like libfuse, tracks open files by the
+  path the client used. On a case-insensitive filesystem such as exFAT, a file
+  opened as `Photos/foo.txt` and removed as `PHOTOS/FOO.TXT` is not recognised
+  as open, and the removal reaches the driver while it still holds the file.
+  The exFAT driver aborts on that, on Linux and here
+  ([linux-case-variant.txt](../proof/linux-case-variant.txt)); under
+  `--restart` it is checked and served again. Use one spelling per file.
+- **A file removed while its handle is still held is hidden, not removed.** It
+  is renamed to `.qfuse-hidden.<pid>.<n>` in the same directory (libfuse:
+  `.fuse_hidden`) and removed after its release. A directory cannot be removed
+  while it contains one. Unlink and rmdir each wait up to 100 ms for a release
+  that is already on its way before falling back to this.
+- **Releases run one at a time.** A release callback that never returns holds
+  up every later release; opens then fail once the 1,024-handle budget is used,
+  and an ordinary stop waits. `stop --force`, or a supervised restart after a
+  kill, recovers the mount.
+- **A blocked callback is not signalled.** `fuse_interrupted()` reports that the
+  client has gone; the callback thread is not interrupted, as with libfuse's
+  default `nointr`. QFuse frees the client and its admission slot regardless.
 
 ## Boundaries
 

@@ -109,7 +109,8 @@ the `#else`:
 ```
 
 Or apply the same change from this repository, then compile again, and build
-the formatter while you are there (it does not use FUSE at all):
+the formatter and the checker while you are there (they do not use FUSE at
+all):
 
 ```sh
 patch -p1 < /path/to/qfuse/patches/exfat-qnx.patch
@@ -118,6 +119,8 @@ qcc -Vgcc_nto$QFUSE_ARCH -std=gnu99 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Ilibex
     -o mount.exfat-fuse
 qcc -Vgcc_nto$QFUSE_ARCH -std=gnu99 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Ilibexfat \
     libexfat/*.c mkfs/*.c -o mkexfatfs
+qcc -Vgcc_nto$QFUSE_ARCH -std=gnu99 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Ilibexfat \
+    libexfat/*.c fsck/main.c -o exfatfsck
 ```
 
 Not one line of the driver's FUSE code changed. `make exfat` in this repository
@@ -125,7 +128,7 @@ does all of step 3 and 4 for you, from a hash-checked download.
 
 ## 5. Mount it on QNX (3 min)
 
-Copy `mount.exfat-fuse`, `mkexfatfs` and `$QFUSE_INSTALL_PREFIX/bin/qfuse-mount`
+Copy `mount.exfat-fuse`, `mkexfatfs`, `exfatfsck` and `$QFUSE_INSTALL_PREFIX/bin/qfuse-mount`
 to a directory on the target (the examples use `/data/qfuse`). Then, in a root
 shell on QNX:
 
@@ -159,12 +162,15 @@ when the filesystem itself is stuck.
 
 ## 7. Break it on purpose (3 min)
 
-This is the part that would be a bad day on a monolithic kernel. Find the
-process id in the status output and kill it mid-flight:
+This is the part that would be a bad day on a monolithic kernel. A disk format
+needs one more thing than a network filesystem does: after a crash the volume
+should be checked before anyone writes to it again. So start the mount with a
+supervisor and tell it what to run before each restart:
 
 ```sh
 ./qfuse-mount stop /data/card
-./qfuse-mount start --restart /data/card -- /data/qfuse/mount.exfat-fuse /data/qfuse/card.img /data/card
+./qfuse-mount start --restart --check "/data/qfuse/exfatfsck -p /data/qfuse/card.img" \
+    /data/card -- /data/qfuse/mount.exfat-fuse /data/qfuse/card.img /data/card
 ./qfuse-mount status /data/card          # note the pid
 kill -9 <pid>
 sleep 1
@@ -172,10 +178,21 @@ cat "/data/card/Hello from QNX.txt"      # served again, by a new process
 ./qfuse-mount status /data/card          # "restarted 1 time(s)"
 ```
 
-The kernel removed the dead process's mount point and cleaned up after it. With
-`--restart`, a small supervisor started the filesystem again at the same path.
-Programs that had files open on the old instance get an error and reopen; the
-rest of the target never noticed.
+The kernel removed the dead process's mount point and cleaned up after it. The
+supervisor ran the check, and because it passed, started the filesystem again
+at the same path. Had the check failed, the mount would have stayed down and
+`status` would say why. Programs that had files open on the old instance get an
+error and reopen; the rest of the target never noticed.
+
+What survives a kill is what the driver had written to the volume. This
+driver records a file's size and its clusters when the file is closed or
+synced. In this repository's test the driver is killed three times in the
+middle of a write, once with a client that syncs every file and once with one
+that only writes and closes: every file that had been closed before a kill
+reads back intact, the file being written at that moment is left empty, and
+the volume passes its check afterwards. This is a killed process on a running
+system; it says nothing about losing power, where the storage underneath
+matters too.
 
 A filesystem that *hangs* is handled differently, and without killing anything:
 a client can bound its own wait with a signal or QNX's `TimerTimeout()`, and
@@ -199,22 +216,29 @@ volume (`hdiutil attach -imagekey diskimage-class=CRawDiskImage card.img`).
 2. **Callbacks and options.** Compare with the [supported profile](profile.md).
    Extended attributes, file locking, `ioctl`, `poll` and `copy_file_range`
    are not provided.
-3. **Compile with `pkg-config fuse3`** from the QFuse install prefix. Expect
+3. **What your `init` is told.** QFuse reports protocol 7.38, a 64 KiB
+   `max_write` and `max_read`, and one capability, `FUSE_CAP_READDIRPLUS`.
+   Client reads and writes larger than that are completed for you in 64 KiB
+   callbacks. If your filesystem has `mknod` and `open` but no `create`, files
+   are created that way, as the Linux kernel does.
+4. **Compile with `pkg-config fuse3`** from the QFuse install prefix. Expect
    the errors to be about the operating system (byte order, `d_type` in
    directory entries, Linux-only headers), not about FUSE. For `d_type`, see the
    directory adapter in the [porting guide](porting.md).
-4. **Start read-only.** Mount with `-o ro`, compare what QNX clients see with
+5. **Start read-only.** Mount with `-o ro`, compare what QNX clients see with
    the backing data, then enable writes.
-5. **Threading.** If the filesystem passes `-s`, callbacks are serialized. If
+6. **Threading.** If the filesystem passes `-s`, callbacks are serialized. If
    it does not, callbacks on different files really do overlap.
-6. **Test the unhappy paths:** a stalled callback, a killed process, a busy
+7. **Test the unhappy paths:** a stalled callback, a killed process, a busy
    stop, a remount, and several clients at once. The native tests in `tests/`
    are templates. This port is why that last one is on the list: with four
    concurrent clients the exFAT driver aborted, because QFuse could ask it to
    delete a file a moment before telling it the file was closed. libfuse never
    does that. The fix went into QFuse, not the driver, and
    `tests/test_release_order.c` now holds every filesystem to the same rule.
-7. **Keep the patch small and say so upstream.** The three ports in this
+   If the filesystem keeps state on a disk, add a check before restart and
+   kill it mid-write, as `tests/test_exfat_crash.c` does.
+8. **Keep the patch small and say so upstream.** The three ports in this
    repository add 7, 4 and 12 lines to their upstream sources.
 
 ## What this does not give you

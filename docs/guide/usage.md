@@ -33,10 +33,12 @@ Stop refuses live handles unless explicitly forced:
 qfuse-mount stop --force /data/laptop
 ```
 
-A program executed from the mount keeps the file open through the QNX loader
-for a moment after it exits, so a stop issued immediately afterwards can report
-busy; it succeeds about a second later. This is the loader's reference, not a
-leaked descriptor, and it also occurred with earlier builds.
+A program executed from the mount stays mapped by the system's memory manager
+while it runs, and for a moment after it exits. A stop issued then is refused
+with that specific reason ("only a program that was run from this mount is
+still held") rather than a general "busy"; it succeeds about a second after
+the program has exited. This is the memory manager's reference, not a leaked
+descriptor.
 
 Force first requests shutdown and then can kill the identified process group if
 callbacks do not drain. It waits for process disappearance before reporting a
@@ -60,6 +62,20 @@ reports how many times that has happened. A requested stop, graceful or forced,
 is final. So is a clean exit by the filesystem itself. The supervisor gives up
 after more than five abnormal exits within a minute, so a filesystem that cannot
 start does not loop forever.
+
+A filesystem that died may have left its storage inconsistent. `--check` names
+a command that the supervisor runs, with `sh`, before every restart; the mount
+is served again only if it succeeds:
+
+```sh
+qfuse-mount start --restart --check "/data/qfuse/exfatfsck -p /dev/lo0" /data/card -- \
+    /data/qfuse/mount.exfat-fuse /dev/lo0 /data/card
+```
+
+If the check fails, nothing is restarted. `qfuse-mount status` then reports
+that the mount is down, the check's exit status and the file holding its
+output, and `qfuse-mount stop` clears that state. While a check is running,
+`status` reports a pending restart and `stop` cancels it.
 
 `start`, `stop` and `status` wait up to two seconds for another action on the
 same mount, such as a restart in progress, before reporting that one is under

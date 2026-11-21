@@ -30,15 +30,21 @@ here:
   removes its mount point; nothing else on the target is affected. With
   `qfuse-mount --restart` the same path is served again by a new process,
   about 0.1 s after `SIGKILL` in the final native runs on both emulated guests
-  (up to 0.5 s in earlier runs while the emulator host was busy).
+  (up to 0.5 s in earlier runs while the emulator host was busy). For a disk
+  format, `--check` runs a command first and serves the mount again only if
+  it passes: the exFAT driver was killed three times in the middle of a write,
+  checked with `exfatfsck` and served again each time, with every file that
+  had been closed intact.
 - **A stuck filesystem cannot hold its clients.** When a callback or its
   server stalls, a client's wait ends at the client's own deadline, before the
   callback returns. Unrelated files keep working, and status and stop still
   answer because they do not go through the mount.
-- **Filesystem load stays at the filesystem's priority.** A priority-60 loop
-  waking every millisecond on the same CPU keeps its median wake-up latency
-  while lower-priority clients keep the filesystem busy, while a callback is
-  stalled, and when the filesystem is killed. See
+- **Filesystem work runs at its client's priority.** Two identical 1 kHz
+  loops share one CPU with a filesystem that is using the processor for
+  priority-10 clients. The priority-10 loop falls about 2 ms behind. The
+  priority-60 loop does not: its median lateness stays within 0.5 ms of its
+  quiet value while the filesystem is busy, while a callback is stalled, and
+  when the filesystem is killed. These are medians on an emulator; see
   [the measurement and its limits](docs/guide/verification.md#real-time-foundation).
 
 **Experimental, source-compatible subset of FUSE API 31. Root management; a Linux
@@ -119,10 +125,11 @@ or start the mount with `--restart` to have a filesystem that dies started again
 at the same path. [Usage](docs/guide/usage.md) covers both.
 
 An exFAT volume, from an image file or a block device such as QNX's
-`devb-loopback`:
+`devb-loopback`, restarted after a crash once it has passed a check:
 
 ```sh
-qfuse-mount start /data/card -- /data/qfuse/mount.exfat-fuse /dev/lo0 /data/card
+qfuse-mount start --restart --check "/data/qfuse/exfatfsck -p /dev/lo0" /data/card -- \
+    /data/qfuse/mount.exfat-fuse /dev/lo0 /data/card
 ```
 
 ## Build on a Linux SDK host
@@ -167,7 +174,14 @@ read its file, and stop it using your own SDK and target.
   concurrent clients and persistence across remount. A volume formatted by
   macOS was written on QNX and then passed macOS's own `fsck_exfat`.
 - A killed filesystem is restarted at the same path; a requested stop stays
-  stopped.
+  stopped. A check given with `--check` runs before each restart, and a
+  failing one keeps the mount down.
+- The exFAT driver killed three times in the middle of a write: checked and
+  served again each time, every completed file intact, and the volume accepted
+  afterwards by `exfatfsck` and by macOS's `fsck_exfat`.
+- One read or write call of any size is completed in full; `init` is told real
+  transfer sizes; `readdir` is asked for attributes when the client wants
+  them; a filesystem with `mknod` and `open` but no `create` can create files.
 - A filesystem is never asked to remove a file whose handle it has not yet
   released, as libfuse guarantees; found by the exFAT port and tested with a
   dedicated fixture.
@@ -175,6 +189,8 @@ read its file, and stop it using your own SDK and target.
   errno and deterministic content/metadata.
 - A 5,000-file native copy/diff, executable loading, handle lifetime,
   permissions, concurrent clients and process-death recovery.
+- Callbacks run at their client's priority: a priority-10 loop sharing the CPU
+  with a busy filesystem falls behind while a priority-60 loop does not.
 - Held-callback tests cover unrelated directory access, priority-50 clients,
   signal/kernel-timeout interruption, descriptor close/exit and late replies.
 - Saturation tests fill the admitted request budget and check timeout handling,

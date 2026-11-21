@@ -1,18 +1,23 @@
 [
   {
     "scene": "intro",
-    "caption": "QFuse runs filesystems written for Linux's FUSE on QNX 8.0, as native resource managers, with no kernel module. Three are ported: SSHFS, exFAT and bindfs, with 4 to 12 added lines each. This is real output from QNX 8.0 in QEMU, on four ARM cores.",
-    "say": "Q Fuse runs filesystems written for Linux's FUSE on QNX 8, as native resource managers, with no kernel module. Three are ported: S S H F S, ex fat, and bind F S, with four to twelve added lines each. This is real output from QNX 8, in QEMU, on four ARM cores."
+    "caption": "QFuse runs filesystems written for Linux's FUSE on QNX 8.0, as native resource managers, with no kernel module. The Linux exFAT driver needed seven added lines, and SSHFS twelve. This is real output from QNX 8.0 in QEMU, on four ARM cores.",
+    "say": "Q Fuse runs filesystems written for Linux's FUSE on QNX 8, as native resource managers, with no kernel module. The Linux ex fat driver needed seven added lines, and S S H F S twelve. This is real output from QNX 8, in QEMU, on four ARM cores."
+  },
+  {
+    "scene": "A card formatted on a Mac",
+    "caption": "QNX 8.0 documents no exFAT filesystem. Here macOS formats a card image and writes a file. On QNX, the Linux exFAT driver mounts it from a QNX block device, reads the Mac's file and writes its own.",
+    "say": "QNX 8 documents no ex fat filesystem. Here, mac O S formats a card image, and writes a file. On QNX, the Linux ex fat driver mounts it from a QNX block device, reads the Mac's file, and writes its own."
+  },
+  {
+    "scene": "Kill the exFAT driver",
+    "caption": "On QNX a filesystem is just a process. Kill the driver, and the kernel removes its mount point; nothing else is affected. A supervisor runs the exFAT checker on the volume, and only because it passes, serves the same path again. Back on the Mac, Apple's own checker accepts the volume, and the file written on QNX is there.",
+    "say": "On QNX, a filesystem is just a process. Kill the driver, and the kernel removes its mount point. Nothing else is affected. A supervisor runs the ex fat checker on the volume, and only because it passes, serves the same path again. Back on the Mac, Apple's own checker accepts the volume, and the file written on QNX is there."
   },
   {
     "scene": "A laptop folder on QNX, over SSH",
-    "caption": "A laptop builds a QNX program into a shared folder. On QNX, one command mounts that folder over SSH, and the program runs straight from the mount. Nothing was copied to the target.",
-    "say": "A laptop builds a QNX program into a shared folder. On QNX, one command mounts that folder over S S H, and the program runs straight from the mount. Nothing was copied to the target."
-  },
-  {
-    "scene": "Kill the filesystem",
-    "caption": "On QNX a filesystem is just a process. Kill it, and the kernel removes its mount point; nothing else is affected. This mount was started with --restart, so a supervisor brings it back at the same path, and the program runs again. Status shows one restart.",
-    "say": "On QNX, a filesystem is just a process. Kill it, and the kernel removes its mount point. Nothing else is affected. This mount was started with restart, so a supervisor brings it back at the same path, and the program runs again. Status shows one restart."
+    "caption": "The same library runs SSHFS. A laptop builds a QNX program into a shared folder. One command mounts that folder on QNX over SSH, and the program runs straight from the mount. Nothing was copied to the target.",
+    "say": "The same library runs S S H F S. A laptop builds a QNX program into a shared folder. One command mounts that folder on QNX over S S H, and the program runs straight from the mount. Nothing was copied to the target."
   },
   {
     "scene": "The server stops answering",
@@ -20,14 +25,9 @@
     "say": "Now the server stops answering, as if the network dropped. The reader gives up at its own two second deadline, while the filesystem code is still stuck. Status still answers, because management does not go through the mount. Resume the server, and the same mount carries on."
   },
   {
-    "scene": "A card formatted on a Mac",
-    "caption": "QNX 8.0 documents no exFAT filesystem. Here macOS formats a card image and writes a file. On QNX, the Linux exFAT driver, with seven added lines, mounts it from a QNX block device, reads the Mac's file and writes its own. Back on the Mac, Apple's own checker accepts the volume, and the file written on QNX is there.",
-    "say": "QNX 8 documents no ex fat filesystem. Here, mac O S formats a card image, and writes a file. On QNX, the Linux ex fat driver, with seven added lines, mounts it from a QNX block device, reads the Mac's file, and writes its own. Back on the Mac, Apple's own checker accepts the volume, and the file written on QNX is there."
-  },
-  {
-    "scene": "Real-time work is not disturbed",
-    "caption": "Why a real-time kernel matters: a priority-60 thread wakes 1,000 times a second on the same CPU as the filesystem and its low-priority clients. Its typical lateness does not grow while the filesystem is busy, stuck in a callback, or killed. These are medians on an emulator, not a hardware guarantee.",
-    "say": "Why a real time kernel matters. A priority sixty thread wakes a thousand times a second, on the same C P U as the filesystem and its low priority clients. Its typical lateness does not grow while the filesystem is busy, stuck in a callback, or killed. These are medians on an emulator, not a hardware guarantee."
+    "scene": "Filesystem work runs at its client's priority",
+    "caption": "Why a real-time kernel matters. Two identical loops share one CPU with a filesystem that is using the processor for priority-10 clients. QNX runs that work at the clients' priority, so the priority-10 loop falls behind, and the priority-60 loop does not, even when a callback is stuck or the filesystem is killed. These are medians on an emulator, not a hardware guarantee.",
+    "say": "Why a real time kernel matters. Two identical loops share one C P U with a filesystem that is using the processor for priority ten clients. QNX runs that work at the clients' priority, so the priority ten loop falls behind, and the priority sixty loop does not, even when a callback is stuck, or the filesystem is killed. These are medians on an emulator, not a hardware guarantee."
   },
   {
     "scene": "outro",

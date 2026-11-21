@@ -48,6 +48,38 @@ paused = False
 cleanup()
 for stale in (CARD, WORK/'card-back.dmg'): stale.unlink(missing_ok=True)
 try:
+    scene('A card formatted on a Mac')
+    mac('hdiutil create -size 24m -fs ExFAT -layout NONE -volname CARD card.dmg',
+        'hdiutil create -size 24m -fs ExFAT -layout NONE -volname CARD card.dmg >/dev/null')
+    mac('hdiutil attach card.dmg; echo "Written on macOS" > "/Volumes/CARD/From my Mac.txt"; hdiutil detach /Volumes/CARD',
+        'hdiutil attach -nobrowse card.dmg >/dev/null && echo "Written on macOS" > "/Volumes/CARD/From my Mac.txt" '
+        '&& hdiutil detach /Volumes/CARD >/dev/null')
+    say('laptop', 'scp card.dmg qnx:/data/qfuse/card.img')
+    sdk(['bash', '/workspace/scripts/target-copy.sh', '/workspace/build/demo/card.dmg', '/data/qfuse/card.img'])
+    target('(devb-loopback loopback fd=/data/qfuse/card.img >/dev/null 2>&1 &); sleep 1; mkdir -p /data/card; '
+           '/data/qfuse/qfuse-mount start --restart --check "/data/qfuse/exfatfsck -p /dev/lo0" /data/card -- '
+           '/data/qfuse/mount.exfat-fuse /dev/lo0 /data/card | sed -n 2p',
+           'devb-loopback loopback fd=/data/qfuse/card.img &   # QNX block device /dev/lo0\n'
+           'QNX $ qfuse-mount start --restart --check "exfatfsck -p /dev/lo0" /data/card -- \\\n'
+           '          mount.exfat-fuse /dev/lo0 /data/card')
+    target('cat "/data/card/From my Mac.txt"; uname -sr > "/data/card/Written on QNX.txt"; ls /data/card | grep -v "^\\._"',
+           'cat "/data/card/From my Mac.txt"; uname -sr > "/data/card/Written on QNX.txt"; ls /data/card')
+
+    scene('Kill the exFAT driver')
+    target('slay -f -s KILL mount.exfat-fuse; sleep 3; /data/qfuse/qfuse-mount status /data/card',
+           'slay -s KILL mount.exfat-fuse; sleep 3; qfuse-mount status /data/card')
+    target('cat "/data/card/Written on QNX.txt"; /data/qfuse/qfuse-mount stop /data/card',
+           'cat "/data/card/Written on QNX.txt"; qfuse-mount stop /data/card')
+    target('slay -f devb-loopback; true', quiet=True)   # slay's exit status is the number of processes it signalled
+    say('laptop', 'scp qnx:/data/qfuse/card.img card-back.dmg')
+    with (WORK/'card-back.dmg').open('wb') as back:
+        sdk(['bash', '/workspace/scripts/target-exec.sh', 'cat /data/qfuse/card.img'], stdout=back)
+    device = mac('', 'hdiutil attach -nomount card-back.dmg', quiet=True).split()[0]
+    mac(f'hdiutil attach -nomount card-back.dmg; fsck_exfat -n {device} | tail -1',
+        f'fsck_exfat -n {device} 2>&1 | tail -1')
+    mac('', f'diskutil mount {device} >/dev/null', quiet=True)
+    mac('cat "/Volumes/CARD/Written on QNX.txt"', 'cat "/Volumes/CARD/Written on QNX.txt"; hdiutil detach /Volumes/CARD >/dev/null')
+
     scene('A laptop folder on QNX, over SSH')
     source.write_bytes((ROOT/'examples/live/hello.c').read_bytes())
     say('laptop', 'scripts/build-live-example.sh src/hello.c    # QNX SDP qcc, output into the shared folder')
@@ -56,14 +88,6 @@ try:
     live('mount-restart')
     say('QNX', f'{MOUNT}/{ARCH}/hello {MOUNT}/message.txt')
     live('run')
-
-    scene('Kill the filesystem')
-    target('pidin -p qfuse-sshfs -F "%a %N %J" | head -3', 'pidin -p qfuse-sshfs')
-    target('slay -f -s KILL qfuse-sshfs; sleep 3', 'slay -s KILL qfuse-sshfs; sleep 3')
-    say('QNX', f'{MOUNT}/{ARCH}/hello {MOUNT}/message.txt')
-    live('run')
-    say('QNX', f'qfuse-mount status {MOUNT}')
-    live('status')
 
     scene('The server stops answering')
     say('laptop', 'pause the SFTP server')
@@ -77,32 +101,7 @@ try:
     say('QNX', f'{MOUNT}/{ARCH}/hello {MOUNT}/message.txt')
     live('run')
 
-    scene('A card formatted on a Mac')
-    mac('hdiutil create -size 24m -fs ExFAT -layout NONE -volname CARD card.dmg',
-        'hdiutil create -size 24m -fs ExFAT -layout NONE -volname CARD card.dmg >/dev/null')
-    mac('hdiutil attach card.dmg; echo "Written on macOS" > "/Volumes/CARD/From my Mac.txt"; hdiutil detach /Volumes/CARD',
-        'hdiutil attach -nobrowse card.dmg >/dev/null && echo "Written on macOS" > "/Volumes/CARD/From my Mac.txt" '
-        '&& hdiutil detach /Volumes/CARD >/dev/null')
-    say('laptop', 'scp card.dmg qnx:/data/qfuse/card.img')
-    sdk(['bash', '/workspace/scripts/target-copy.sh', '/workspace/build/demo/card.dmg', '/data/qfuse/card.img'])
-    target('(devb-loopback loopback fd=/data/qfuse/card.img >/dev/null 2>&1 &); sleep 1; mkdir -p /data/card; '
-           '/data/qfuse/qfuse-mount start /data/card -- /data/qfuse/mount.exfat-fuse /dev/lo0 /data/card | sed -n 2p',
-           'devb-loopback loopback fd=/data/qfuse/card.img &   # QNX block device /dev/lo0\n'
-           'QNX $ qfuse-mount start /data/card -- mount.exfat-fuse /dev/lo0 /data/card')
-    target('cat "/data/card/From my Mac.txt"; uname -sr > "/data/card/Written on QNX.txt"')
-    target('ls /data/card | grep -v "^\\._"; /data/qfuse/qfuse-mount stop /data/card',
-           'ls /data/card; qfuse-mount stop /data/card')
-    target('slay -f devb-loopback; true', quiet=True)   # slay's exit status is the number of processes it signalled
-    say('laptop', 'scp qnx:/data/qfuse/card.img card-back.dmg')
-    with (WORK/'card-back.dmg').open('wb') as back:
-        sdk(['bash', '/workspace/scripts/target-exec.sh', 'cat /data/qfuse/card.img'], stdout=back)
-    device = mac('', 'hdiutil attach -nomount card-back.dmg', quiet=True).split()[0]
-    mac(f'hdiutil attach -nomount card-back.dmg; fsck_exfat -n {device} | tail -1',
-        f'fsck_exfat -n {device} 2>&1 | tail -1')
-    mac('', f'diskutil mount {device} >/dev/null', quiet=True)
-    mac('cat "/Volumes/CARD/Written on QNX.txt"', 'cat "/Volumes/CARD/Written on QNX.txt"; hdiutil detach /Volumes/CARD >/dev/null')
-
-    scene('Real-time work is not disturbed')
+    scene('Filesystem work runs at its client\'s priority')
     target('/data/qfuse/test-realtime 2>&1 | grep -v "^QFuse:"', 'test-realtime')
 finally:
     source.write_bytes(original)

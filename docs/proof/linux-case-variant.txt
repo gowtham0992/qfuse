@@ -1,0 +1,34 @@
+Case-variant unlink of an open file on exFAT: Linux FUSE reference
+Author-run, 2026-11-21 UTC, in a throwaway Debian 12 container (privileged, loop device) on the
+lab's Linux VM. This is real Linux FUSE: kernel module, libfuse 2.9.9 and Debian's exfat-fuse
+package. Nothing from QFuse is involved. Sequence: create and keep open Photos/foo.txt, then
+unlink PHOTOS/FOO.TXT. The driver aborts and the mount is gone, because the FUSE library tracks
+open files by the name used and does not see the other spelling as the open file. QFuse matches
+names the same way; see docs/guide/profile.md, "Behaviour shared with Linux FUSE".
+
+exfat-fuse 1.3.0+git20220115-2
+libfuse2:arm64 2.9.9-6+b1
+Linux 6.8.0-117-generic
+names: ['Photos'] ['foo.txt']
+same file through other case: True
+unlink through other case while open: errno 103 Software caused connection abort
+driver still serving: NO -> Transport endpoint is not connected
+mount.exfat-fuse process: gone
+
+The same sequence on QNX 8.0 aarch64le with QFuse, 2026-11-21 UTC
+The volume was mounted with qfuse-mount start --restart --check "exfatfsck -p <image>". The
+driver aborts in the same way (the client's rm reports ESRCH, "No such process"); the supervisor
+then checks the volume and serves it again. Lines after "after stop" are from a second shell.
+
+names: Photos / foo.txt
+same file through other case: yes
+rm: /data/cv/PHOTOS/FOO.TXT: No such process
+unlink through other case while open: rm exit 1
+/data/cv: ready (pid 15061014)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+Supervised: restarts after abnormal exit; restarted 1 time(s)
+status exit 0
+Photos
+-- after stop
+Stopped /data/cv
+File system checking finished. No errors found.

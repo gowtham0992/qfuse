@@ -1,66 +1,31 @@
 Terminal recording behind the narrated demo video
-Author-run, 2026-11-20 UTC. QNX 8.0 aarch64le, four-CPU QEMU guest, current build, driven by
+Author-run, 2026-11-21 UTC. QNX 8.0 aarch64le, four-CPU QEMU guest, current build, driven by
 scripts/demo-narrated.py through the local live lab; the Mac is the emulator host. Every line
 after a prompt is actual output. "laptop $" lines that are not shell commands describe a lab
 action (pausing the SFTP container, copying a file to the guest). Displayed commands omit
 long path prefixes and the LD_LIBRARY_PATH setting; scripts/demo-narrated.py has the exact ones.
 
 
-=== A laptop folder on QNX, over SSH ===
-laptop $ scripts/build-live-example.sh src/hello.c    # QNX SDP qcc, output into the shared folder
-Built aarch64le/hello in the laptop share. No deployment copy to QNX.
-QNX $ qfuse-mount sshfs --restart -F live_ssh_config qfuse-laptop:/data /data/qfuse-laptop
-Starting background filesystem at /data/qfuse-laptop...
-/data/qfuse-laptop: ready (pid 42381334)
-Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
-QNX $ /data/qfuse-laptop/aarch64le/hello /data/qfuse-laptop/message.txt
-QNX aarch64le — executing from the laptop's shared build folder
-First build from the laptop
-Live settings changed on the laptop, visible on QNX
-
-=== Kill the filesystem ===
-QNX $ pidin -p qfuse-sshfs
-     pid name               STATE         
-42381334 qfuse-sshfs        SIGWAITINFO   
-42381334 qfuse-sshfs        RECEIVE       
-QNX $ slay -s KILL qfuse-sshfs; sleep 3
-QNX $ /data/qfuse-laptop/aarch64le/hello /data/qfuse-laptop/message.txt
-QNX aarch64le — executing from the laptop's shared build folder
-First build from the laptop
-Live settings changed on the laptop, visible on QNX
-QNX $ qfuse-mount status /data/qfuse-laptop
-/data/qfuse-laptop: ready (pid 42528790)
-Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
-Supervised: restarts after abnormal exit; restarted 1 time(s)
-
-=== The server stops answering ===
-laptop $ pause the SFTP server
-Remote SFTP service paused; target control is independent.
-QNX $ timeout 2 cat /data/qfuse-laptop/src/hello.c
-reader gave up: exit 124
-QNX $ qfuse-mount status /data/qfuse-laptop
-/data/qfuse-laptop: ready (pid 42528790)
-Operations: 1/32; cancelled waits: 1; deferred cleanup: 0
-Supervised: restarts after abnormal exit; restarted 1 time(s)
-laptop $ resume the SFTP server
-Remote SFTP service restored.
-QNX $ /data/qfuse-laptop/aarch64le/hello /data/qfuse-laptop/message.txt
-QNX aarch64le — executing from the laptop's shared build folder
-First build from the laptop
-Live settings changed on the laptop, visible on QNX
-
 === A card formatted on a Mac ===
 Mac $ hdiutil create -size 24m -fs ExFAT -layout NONE -volname CARD card.dmg
 Mac $ hdiutil attach card.dmg; echo "Written on macOS" > "/Volumes/CARD/From my Mac.txt"; hdiutil detach /Volumes/CARD
 laptop $ scp card.dmg qnx:/data/qfuse/card.img
 QNX $ devb-loopback loopback fd=/data/qfuse/card.img &   # QNX block device /dev/lo0
-QNX $ qfuse-mount start /data/card -- mount.exfat-fuse /dev/lo0 /data/card
-/data/card: ready (pid 42831898)
-QNX $ cat "/data/card/From my Mac.txt"; uname -sr > "/data/card/Written on QNX.txt"
+QNX $ qfuse-mount start --restart --check "exfatfsck -p /dev/lo0" /data/card -- \
+          mount.exfat-fuse /dev/lo0 /data/card
+/data/card: ready (pid 15425560)
+QNX $ cat "/data/card/From my Mac.txt"; uname -sr > "/data/card/Written on QNX.txt"; ls /data/card
 Written on macOS
-QNX $ ls /data/card; qfuse-mount stop /data/card
 From my Mac.txt
 Written on QNX.txt
+
+=== Kill the exFAT driver ===
+QNX $ slay -s KILL mount.exfat-fuse; sleep 3; qfuse-mount status /data/card
+/data/card: ready (pid 15560724)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+Supervised: restarts after abnormal exit; restarted 1 time(s)
+QNX $ cat "/data/card/Written on QNX.txt"; qfuse-mount stop /data/card
+QNX 8.0.0
 Stopped /data/card
 laptop $ scp qnx:/data/qfuse/card.img card-back.dmg
 Mac $ hdiutil attach -nomount card-back.dmg; fsck_exfat -n /dev/disk7 | tail -1
@@ -68,15 +33,45 @@ Mac $ hdiutil attach -nomount card-back.dmg; fsck_exfat -n /dev/disk7 | tail -1
 Mac $ cat "/Volumes/CARD/Written on QNX.txt"
 QNX 8.0.0
 
-=== Real-time work is not disturbed ===
+=== A laptop folder on QNX, over SSH ===
+laptop $ scripts/build-live-example.sh src/hello.c    # QNX SDP qcc, output into the shared folder
+Built aarch64le/hello in the laptop share. No deployment copy to QNX.
+QNX $ qfuse-mount sshfs --restart -F live_ssh_config qfuse-laptop:/data /data/qfuse-laptop
+Starting background filesystem at /data/qfuse-laptop...
+/data/qfuse-laptop: ready (pid 15851542)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+QNX $ /data/qfuse-laptop/aarch64le/hello /data/qfuse-laptop/message.txt
+QNX aarch64le — executing from the laptop's shared build folder
+First build from the laptop
+Live settings changed on the laptop, visible on QNX
+
+=== The server stops answering ===
+laptop $ pause the SFTP server
+Remote SFTP service paused; target control is independent.
+QNX $ timeout 2 cat /data/qfuse-laptop/src/hello.c
+reader gave up: exit 124
+QNX $ qfuse-mount status /data/qfuse-laptop
+/data/qfuse-laptop: ready (pid 15851542)
+Operations: 1/32; cancelled waits: 1; deferred cleanup: 0
+Supervised: restarts after abnormal exit; restarted 0 time(s)
+laptop $ resume the SFTP server
+Remote SFTP service restored.
+QNX $ /data/qfuse-laptop/aarch64le/hello /data/qfuse-laptop/message.txt
+QNX aarch64le — executing from the laptop's shared build folder
+First build from the laptop
+Live settings changed on the laptop, visible on QNX
+
+=== Filesystem work runs at its client's priority ===
 QNX $ test-realtime
-INFO two 1 kHz loops on CPU 0, sharing it with the filesystem and its priority-10 clients; lateness in microseconds
+INFO two 1 kHz loops on CPU 0, sharing it with a filesystem whose callbacks use the processor and with its priority-10 clients; high-resolution timers; lateness in microseconds
 INFO                                      prio 60   prio 60   prio 60 |   prio 10
 INFO phase                                 median      99th       max |    median
-INFO no filesystem activity                   914      1933      2491 |       905
-INFO filesystem busy (6 clients)              745      1099      3468 |       816
-INFO one callback stalled, others busy        743      1094      1351 |       800
-INFO filesystem killed                        852      1609      3522 |       969
-INFO filesystem operations completed by the clients: 1051 while busy, 1079 while one callback was stalled
-PASS the filesystem did real work at priority 10 on the loops' CPU
-PASS the priority-60 loop keeps its typical timing while the filesystem is busy, stalled and killed
+INFO no filesystem activity                   437       913      1898 |       331
+INFO filesystem busy (4 clients)              317       522      3761 |      2254
+INFO one callback stalled, others busy        309       589      5353 |      2288
+INFO filesystem killed                        412       708      2763 |       312
+INFO turns completed by the priority-60 loop in each 3000 ms phase: 3001, 3001, 3001, 3001
+INFO filesystem reads completed: 510 while busy, 510 while one callback was stalled; 1081 callbacks ran at priority 10 to 10
+PASS the filesystem's callbacks ran at their clients' priority
+PASS the load is real: the priority-10 loop on the same CPU falls behind while the filesystem is busy
+PASS the priority-60 loop keeps its timing while the filesystem is busy, stalled and killed

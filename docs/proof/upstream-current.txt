@@ -3,7 +3,8 @@ Author-run, 2026-11-21 UTC, four-CPU QNX 8.0 QEMU guests (aarch64le and x86_64),
 QFuse library build recorded in core-builds.json. Done before the patches were offered upstream,
 because the ports in this repository are pinned to releases. The builds were copied over the
 deployed ones for these runs only; the pinned builds were deployed again and checksum-matched
-afterwards. No physical target.
+afterwards. No physical target. Result lines only; the tail of each INFO line (the size of the
+file being written at each kill) is omitted here and is in new-gates.txt for the pinned build.
 
 exFAT: relan/exfat master 1264da3 plus patches/exfat-qnx.patch, built with the project's own
 autotools build (configure --host=<cpu>-unknown-nto-qnx8.0.0, SDK GNU-named compiler driver).
@@ -12,16 +13,16 @@ Offered as https://github.com/relan/exfat/pull/218
 
 == aarch64le exFAT (upstream master 1264da3 + platform.h patch)
 PASS native exFAT: format, mount, write/read across clusters, rename, Unicode and case-insensitive names, truncate, four concurrent clients, persistence across remount, removal, read-only mount
-INFO synced files: 3 of 3 kills recovered, slowest 306 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no entry
+INFO synced files: 3 of 3 kills recovered, slowest 306 ms including the check; 9 files completed, 0 not intact
 PASS exFAT killed mid-write three times: checked and served again each time, every synced file intact, volume passes its check afterwards
-INFO files only closed: 3 of 3 kills recovered, slowest 303 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no 
+INFO files only closed: 3 of 3 kills recovered, slowest 303 ms including the check; 9 files completed, 0 not intact
 PASS the same with a client that only writes and closes: every closed file intact, volume passes its check afterwards
 INFO no check, files only closed: 3 of 3 kills recovered; 9 files completed, 0 not intact; read-only check afterwards: no errors
 == x86_64 exFAT (upstream master 1264da3 + platform.h patch)
 PASS native exFAT: format, mount, write/read across clusters, rename, Unicode and case-insensitive names, truncate, four concurrent clients, persistence across remount, removal, read-only mount
-INFO synced files: 3 of 3 kills recovered, slowest 500 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no entry
+INFO synced files: 3 of 3 kills recovered, slowest 500 ms including the check; 9 files completed, 0 not intact
 PASS exFAT killed mid-write three times: checked and served again each time, every synced file intact, volume passes its check afterwards
-INFO files only closed: 3 of 3 kills recovered, slowest 263 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no 
+INFO files only closed: 3 of 3 kills recovered, slowest 263 ms including the check; 9 files completed, 0 not intact
 PASS the same with a client that only writes and closes: every closed file intact, volume passes its check afterwards
 INFO no check, files only closed: 3 of 3 kills recovered; 9 files completed, 0 not intact; read-only check afterwards: no errors
 

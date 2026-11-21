@@ -322,8 +322,8 @@ rejects the option. The first version passed on ARM and failed three of five
 checks on the faster x86 guest, where a stop issued just after a restart found
 the supervisor still holding the action lock
 ([restart-before-x86.txt](../proof/restart-before-x86.txt)); the launcher now
-waits up to two seconds for an action in progress. Recovery took 99 ms on ARM
-and 98 ms on x86 in the final runs, and up to 479 ms in earlier ARM runs
+waits up to two seconds for an action in progress. Recovery took 101 ms on ARM
+and 100 ms on x86 in the final runs, and up to 479 ms in earlier ARM runs
 while the emulator host was busy ([new-gates.txt](../proof/new-gates.txt));
 this is a functional figure, not a hardware one. Descriptors held on the dead
 instance are not recovered.
@@ -348,7 +348,7 @@ closes. Each time the volume is checked and served again, every file completed
 before a kill reads back byte for byte, a new file can be written, and after a
 clean stop the volume passes a read-only check. The file being written at each
 kill was left empty, or had no entry yet. Recovery, including the check, took at
-most 340 ms on ARM and 263 ms on x86
+most 385 ms on ARM and 458 ms on x86
 ([new-gates.txt](../proof/new-gates.txt)).
 
 The same kills with no check before the restart also left a volume that passes
@@ -407,6 +407,63 @@ aborts on Linux as well ([linux-case-variant.txt](../proof/linux-case-variant.tx
 and releases run one at a time. See
 [the supported profile](profile.md#behaviour-shared-with-linux-fuse).
 
+## Second review: the server acts as root
+
+A second adversarial review, with a security reviewer added and a rule that
+every claim quote the line it relied on, found ten real defects. Eleven checks
+were added; all fail on the previous build
+([review-fixes-before-arm.txt](../proof/review-fixes-before-arm.txt)) and pass
+on both architectures now ([new-gates.txt](../proof/new-gates.txt)):
+
+- **Set-group-ID through `chmod`.** `test-modes` has an unprivileged user do
+  the same thing on the native filesystem and through a passthrough mount, and
+  compares the result. An owner who is not in a file's group asked for mode
+  02755: natively the set-group-ID bit is dropped, through the mount it was
+  granted, because the server passed on the mode the client asked for instead
+  of the one QNX's `iofunc_chmod()` allowed. Now both give 0755. Creating a
+  file with mode 06755 and `chmod 04755` on one's own file match the native
+  result before and after; the server now adds set-ID bits to a new file only
+  after it has been handed to its owner. The mount has always been `nosuid`.
+- **The wrong reason for a refused unmount.** The count of handles held by
+  the memory manager, added the day before, was never decreased on a normal
+  close. After a program had been run once, an unmount with a client's file
+  open was refused as "only a program is held" instead of "busy". Found by
+  reading; `test-lifecycle` now holds a file open for five seconds after
+  running a program and requires `EBUSY` throughout.
+- **A reply buffer smaller than the count.** A client that asks for 131,072
+  bytes into a 4,096-byte reply buffer was told it had read 131,072 and its
+  file position moved that far. It is now told 4,096.
+- **What `init` chooses.** A filesystem that lowers `max_write` and `max_read`
+  to 16 KiB and declines readdir-plus was ignored; it now gets 16 KiB
+  callbacks and is not asked for attributes.
+- **Creation flags at `open`.** `O_CREAT`, `O_EXCL` and `O_TRUNC` reached the
+  filesystem's `open`. They no longer do, and truncation arrives as its own
+  callback, as on Linux.
+- **Predictable hidden names.** The name given to a file removed while open
+  contained the process id and a counter, so another client could occupy it.
+  It now contains a random value chosen at start.
+- **`rewinddir`** now shows files created since the directory was first read.
+- **The wait for a release** no longer polls, and a client interrupted during
+  it is let go at once: 22 ms after a signal sent at 20 ms, instead of at the
+  end of the wait.
+- **The supervisor.** A `stop` during a running check now ends the check and
+  leaves no state; a filesystem that exits abnormally more than five times in
+  a minute, or whose restart attempt fails, is left down with the reason shown
+  by `status`.
+
+`fuse_session_fd()` was also added, returning -1. With it, upstream SSHFS
+needs no source change at all.
+
+Raised in the same review and not changed, with the reason:
+
+- "Internal mutexes lack priority inheritance": on QNX 8.0 `PTHREAD_PRIO_INHERIT`
+  is the default mutex protocol.
+- "One call can transfer 1 GiB while holding a slot": true, and the same is
+  true of any long operation; the cap stays, and a transfer can be interrupted
+  between 64 KiB pieces.
+- "The check has no time limit": deliberate. A filesystem check on a large
+  volume takes as long as it takes, and `stop` ends it.
+
 ## The patches against upstream's current code
 
 The ports are pinned to releases. Before the three patches were offered
@@ -417,16 +474,17 @@ upstream, each was checked against the project's current branch
   architectures and passed `test-exfat` and `test-exfat-crash` on both guests.
   Offered as [relan/exfat#218](https://github.com/relan/exfat/pull/218).
 - **SSHFS** master (3.7.7, about 500 changed lines in `sshfs.c` since the
-  pinned 3.7.3) needs only the one-line transport guard. It passed the
-  read-only and writable SFTP checks on both guests. `meson` was not run for
-  the cross build. Offered as
-  [libfuse/sshfs#410](https://github.com/libfuse/sshfs/pull/410).
+  pinned 3.7.3) builds with no source change and passes the read-only and
+  writable SFTP checks on both guests. `meson` was not run for the cross
+  build. A one-line guard had first been offered as libfuse/sshfs#410; it was
+  withdrawn when `fuse_session_fd()` made it unnecessary.
 - **bindfs** master has the same `src/` as the pinned 1.18.4. A probe on the
   guest shows why the patch is needed: a directory opened with `O_RDONLY`
   alone fails `fchdir()` and the `*at()` calls with `ENOTDIR` on QNX 8.0.
   Offered as [mpartel/bindfs#187](https://github.com/mpartel/bindfs/pull/187).
 
-These are open pull requests. None has been reviewed or accepted.
+The two that remain are open pull requests. Neither has been reviewed or
+accepted.
 
 ## Real-time foundation
 
@@ -451,13 +509,20 @@ All three pass on both architectures. In the final runs:
 
 | Median lateness, µs | quiet | busy | one callback stalled | killed |
 | --- | ---: | ---: | ---: | ---: |
-| ARM, priority 60 | 432 | 297 | 293 | 264 |
-| ARM, priority 10 | 322 | 2,227 | 2,237 | 286 |
-| x86, priority 60 | 415 | 323 | 298 | 365 |
-| x86, priority 10 | 271 | 2,238 | 2,201 | 189 |
+| ARM, priority 60 | 324 | 248 | 247 | 88 |
+| ARM, priority 10 | 190 | 2,179 | 2,263 | 199 |
+| x86, priority 60 | 267 | 226 | 224 | 271 |
+| x86, priority 10 | 101 | 2,122 | 2,191 | 99 |
 
 The loops use QNX high-resolution timers, so these figures are not rounded to
 the 1 ms tick ([new-gates.txt](../proof/new-gates.txt)).
+
+Two things a careful reader will notice. The quiet phase is not the fastest
+for the priority-60 loop: an idle virtual CPU takes longer to wake than a busy
+one, which is the emulator, not QNX. And a loop that falls behind runs its
+overdue turns as soon as it gets the processor, so one long delay produces
+several late samples; that is why the verdict compares medians and why the
+priority-60 loop is also required to complete every turn.
 
 What this does and does not show: it is the QNX scheduler doing its job, with
 QFuse not getting in its way by doing filesystem work at an elevated priority

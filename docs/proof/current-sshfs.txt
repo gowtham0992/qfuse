@@ -1,8 +1,9 @@
 SSHFS on the current core
-Author-run, 2026-11-21 UTC, four-CPU QNX 8.0 QEMU guests, one guest at a time.
-Read-only and writable synthetic SFTP fixtures were started separately on the container
-loopback and stopped afterwards. Result lines only; the wrong-host-key run is the expected
-negative connection check. Commands: run-conformance.sh --readonly-sshfs, --writable-sshfs.
+Author-run, 2026-11-21 UTC, four-CPU QNX 8.0 QEMU guests, one guest at a time. This is the pinned
+SSHFS 3.7.3 with the optional directory-attribute patch. Read-only and writable synthetic SFTP
+fixtures were started separately on the container loopback and stopped afterwards. Result lines
+only; the wrong-host-key run is the expected negative connection check.
+Commands: run-conformance.sh --readonly-sshfs, --writable-sshfs.
 
 == aarch64le read-only
 PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF

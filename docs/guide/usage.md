@@ -75,7 +75,14 @@ qfuse-mount start --restart --check "/data/qfuse/exfatfsck -p /dev/lo0" /data/ca
 If the check fails, nothing is restarted. `qfuse-mount status` then reports
 that the mount is down, the check's exit status and the file holding its
 output, and `qfuse-mount stop` clears that state. While a check is running,
-`status` reports a pending restart and `stop` cancels it.
+`status` reports a pending restart; `stop` ends the check and leaves nothing
+behind. The supervisor also gives up, and `status` says why, when the
+filesystem has exited abnormally more than five times within a minute or when
+a restart attempt itself fails.
+
+The check is run by `sh -c` as root, with the launcher's environment. Treat
+its text like a root shell script: do not build it from device labels, file
+names or anything else an unprivileged user or a removable medium controls.
 
 `start`, `stop` and `status` wait up to two seconds for another action on the
 same mount, such as a restart in progress, before reporting that one is under

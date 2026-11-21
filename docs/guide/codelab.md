@@ -8,7 +8,7 @@ it, watch QNX carry on, and have it restart itself.
 **Time:** about 30 minutes, most of it compiling.
 **You need:** your own activated QNX SDP 8.0 on a Linux x86_64 host, a QNX 8.0
 target you can reach as root (a `mkqnximage` QEMU guest is enough), and this
-repository.
+repository. On the host: `python3`, `make`, `pkg-config` and `patch`.
 
 The same eight steps apply to any filesystem that uses the high-level FUSE API
 (`struct fuse_operations` and `fuse_main`). The last section is a checklist for
@@ -33,18 +33,25 @@ QNX:    application -> message pass ------------------------> QFuse  -> your cal
 
 ## 2. Build and install QFuse (10 min)
 
+First find out which processor your target has: run `uname -m` on it. A
+laptop's QEMU guest is usually `x86_64`; use `aarch64le` for an ARM target.
+Then, from the top of this repository on the host:
+
 ```sh
-export QNX_SDP_ROOT=/opt/qnx800
+export QNX_SDP_ROOT="${QNX_SDP_ROOT:-$HOME/qnx800}"   # where your SDP is installed
 source "$QNX_SDP_ROOT/qnxsdp-env.sh"
-export QFUSE_ARCH=aarch64le          # or x86_64
+command -v qcc pkg-config patch python3 make          # all five must print a path
+export QFUSE_ARCH=x86_64                              # or aarch64le, to match the target
+export QFUSE_REPO="$PWD"
 make install
 source scripts/target-config.sh
 echo "$QFUSE_INSTALL_PREFIX"
 ```
 
-The install prefix now holds `lib/libfuse3.a`, the FUSE headers, a `fuse3.pc`
-file for pkg-config, and the target tools `bin/qfuse-mount` and
-`bin/qfuse-unmount`. Nothing is written into your SDP.
+`make install` builds the library, the tools and the project's test programs,
+which takes a minute or two. The install prefix now holds `lib/libfuse3.a`, the
+FUSE headers, a `fuse3.pc` file for pkg-config, and the target tools
+`bin/qfuse-mount` and `bin/qfuse-unmount`. Nothing is written into your SDP.
 
 ## 3. Take inventory before you compile (3 min)
 
@@ -53,7 +60,17 @@ Fetch the driver and look at what it asks of FUSE:
 ```sh
 python3 scripts/fetch-exfat.py
 mkdir -p /tmp/exfat && tar -xzf .cache/exfat-1.4.0.tar.gz -C /tmp/exfat --strip-components=1
+python3 scripts/port-audit.py /tmp/exfat
 cd /tmp/exfat
+```
+
+`port-audit.py` reads the source and compares it with what QFuse provides. For
+this driver it reports the high-level API, 21 of 22 callbacks called, every
+libfuse function provided, the `-s` switch, and one file that stops on an
+unknown platform: `libexfat/platform.h`. That last line is the whole port, as
+step 4 shows. To see the same things by hand:
+
+```sh
 sed -n '/^static struct fuse_operations/,/^};/p' fuse/main.c
 grep -n 'fuse_main\|"-s"' fuse/main.c
 ```
@@ -63,7 +80,7 @@ You are checking three things against the [supported profile](profile.md):
 | Question | exFAT driver | Result |
 | --- | --- | --- |
 | High-level API (`fuse_operations`, `fuse_main`)? Low-level `fuse_lowlevel_ops` is not supported. | High-level | Fine |
-| Which callbacks? | getattr, readdir, open, create, read, write, truncate, unlink, rmdir, mkdir, mknod, rename, utimens, chmod, chown, statfs, flush, fsync | All in the profile except mknod, which is never called: files are created through `create` |
+| Which callbacks? | getattr, readdir, open, create, read, write, truncate, unlink, rmdir, mkdir, mknod, rename, utimens, chmod, chown, statfs, flush, fsync | All in the profile. `mknod` is only used for a filesystem that has no `create`; this one has both |
 | Which mount options? | `allow_other`, `default_permissions`, `fsname=`, `ro`, and `-s` | All accepted |
 
 `-s` matters. This driver is not thread-safe and asks FUSE for single-threaded
@@ -82,6 +99,7 @@ cat > libexfat/config.h <<'EOF'
 #define FUSE_USE_VERSION 30
 EOF
 export PKG_CONFIG_LIBDIR=$QFUSE_INSTALL_PREFIX/lib/pkgconfig
+unset PKG_CONFIG_SYSROOT_DIR        # a sysroot setting would be prefixed to the paths
 qcc -Vgcc_nto$QFUSE_ARCH -std=gnu99 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Ilibexfat \
     $(pkg-config --cflags fuse3) libexfat/*.c fuse/main.c $(pkg-config --libs fuse3) \
     -o mount.exfat-fuse
@@ -113,7 +131,7 @@ the formatter and the checker while you are there (they do not use FUSE at
 all):
 
 ```sh
-patch -p1 < /path/to/qfuse/patches/exfat-qnx.patch
+patch -p1 < "$QFUSE_REPO/patches/exfat-qnx.patch"
 qcc -Vgcc_nto$QFUSE_ARCH -std=gnu99 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Ilibexfat \
     $(pkg-config --cflags fuse3) libexfat/*.c fuse/main.c $(pkg-config --libs fuse3) \
     -o mount.exfat-fuse
@@ -128,9 +146,18 @@ does all of step 3 and 4 for you, from a hash-checked download.
 
 ## 5. Mount it on QNX (3 min)
 
-Copy `mount.exfat-fuse`, `mkexfatfs`, `exfatfsck` and `$QFUSE_INSTALL_PREFIX/bin/qfuse-mount`
-to a directory on the target (the examples use `/data/qfuse`). Then, in a root
-shell on QNX:
+Copy the three programs and the launcher to a directory on the target. From
+`/tmp/exfat` on the host, with `TARGET` set to however you reach your target as
+root (for example `root@192.168.1.50`, or a host alias from your SSH
+configuration):
+
+```sh
+TARGET=root@<address of your target>
+ssh "$TARGET" mkdir -p /data/qfuse
+scp mount.exfat-fuse mkexfatfs exfatfsck "$QFUSE_INSTALL_PREFIX/bin/qfuse-mount" "$TARGET":/data/qfuse/
+```
+
+Then, in a root shell on QNX:
 
 ```sh
 cd /data/qfuse
@@ -172,10 +199,10 @@ supervisor and tell it what to run before each restart:
 ./qfuse-mount start --restart --check "/data/qfuse/exfatfsck -p /data/qfuse/card.img" \
     /data/card -- /data/qfuse/mount.exfat-fuse /data/qfuse/card.img /data/card
 ./qfuse-mount status /data/card          # note the pid
-kill -9 <pid>
-sleep 1
-cat "/data/card/Hello from QNX.txt"      # served again, by a new process
-./qfuse-mount status /data/card          # "restarted 1 time(s)"
+slay -s KILL mount.exfat-fuse            # kill the driver
+until ./qfuse-mount status /data/card 2>/dev/null | grep -q "restarted 1"; do sleep 1; done
+./qfuse-mount status /data/card          # a new pid, "restarted 1 time(s)"
+cat "/data/card/Hello from QNX.txt"      # served again, by the new process
 ```
 
 The kernel removed the dead process's mount point and cleaned up after it. The
@@ -199,20 +226,33 @@ a client can bound its own wait with a signal or QNX's `TimerTimeout()`, and
 QFuse ends that wait even though the stuck callback has not returned.
 `tests/test_stall.c` shows the exact calls.
 
-## 8. Stop cleanly (1 min)
+## 8. Stop cleanly, and check the result elsewhere (2 min)
 
 ```sh
 ./qfuse-mount stop /data/card
 ```
 
 A graceful stop lets the driver write its allocation bitmap and directory
-entries. Copy `card.img` to a Mac and it attaches there as a normal exFAT
-volume (`hdiutil attach -imagekey diskimage-class=CRawDiskImage card.img`).
+entries. Copy `card.img` back to the host and let another exFAT implementation
+judge it. On Linux, with the `exfatprogs` package:
+
+```sh
+scp "$TARGET":/data/qfuse/card.img .
+fsck.exfat -n card.img
+sudo mount -o loop card.img /mnt && cat "/mnt/Hello from QNX.txt" && sudo umount /mnt
+```
+
+On a Mac the image attaches as a normal exFAT volume
+(`hdiutil attach -imagekey diskimage-class=CRawDiskImage card.img`).
+
+To clean up the target: `rm -rf /data/card /data/qfuse` (and
+`slay devb-loopback` if you started it).
 
 ## Checklist for your own filesystem
 
 1. **API level.** It must use the high-level API. Projects built on
-   `fuse_lowlevel_ops` are out of scope.
+   `fuse_lowlevel_ops` are out of scope. `python3 scripts/port-audit.py
+   <source directory>` answers this and the next two points from the source.
 2. **Callbacks and options.** Compare with the [supported profile](profile.md).
    Extended attributes, file locking, `ioctl`, `poll` and `copy_file_range`
    are not provided.
@@ -238,8 +278,9 @@ volume (`hdiutil attach -imagekey diskimage-class=CRawDiskImage card.img`).
    `tests/test_release_order.c` now holds every filesystem to the same rule.
    If the filesystem keeps state on a disk, add a check before restart and
    kill it mid-write, as `tests/test_exfat_crash.c` does.
-8. **Keep the patch small and say so upstream.** The three ports in this
-   repository add 7, 4 and 12 lines to their upstream sources.
+8. **Keep the patch small and say so upstream.** Of the three ports in this
+   repository, exFAT needs 7 added lines, bindfs 4, and SSHFS none; each
+   change is offered to its project.
 
 ## What this does not give you
 

@@ -9,9 +9,9 @@ boards and independent developer reproduction require their own verification.
 | Mounting | Root management; default root server or an explicitly kernel-authorized service UID, canonical absolute mount paths, one filesystem per process. Foreground execution, with optional background supervision through qfuse-mount. |
 | Objects | Regular files, directories and symlinks. |
 | Operations | getattr, readdir, open/create/read/write/truncate, unlink/mkdir/rmdir/rename, symlink/readlink, chmod/chown, utimens, statfs and supplied flush/fsync callbacks. A filesystem without `create` is given `mknod` and then `open`. |
-| Negotiation | `init` is told protocol 7.38, `max_write` and `max_read` of 64 KiB and the one capability provided, `FUSE_CAP_READDIRPLUS`. `readdir` is passed `FUSE_READDIR_PLUS` when the client asked for attributes with the names. |
+| Negotiation | `init` is told protocol 7.38, `max_write` and `max_read` of 64 KiB and the one capability provided, `FUSE_CAP_READDIRPLUS`. A filesystem may lower the two sizes (not below 4 KiB) and clear the capability in `want`; both are honoured. `readdir` is passed `FUSE_READDIR_PLUS` when the client asked for attributes with the names and the filesystem wants it. `open` never sees `O_CREAT`, `O_EXCL`, `O_NOCTTY` or `O_TRUNC`; truncation is a separate `truncate` call. `fuse_session_fd()` returns -1: there is no FUSE device. `fuse_get_context()->umask` is 0, because QNX clients apply their umask before sending the request. |
 | Handles | Read/write offsets, pread/pwrite, descriptor duplication, stable handles over supported rename/unlink/replacement and loader/pager references. A file is released before the filesystem is asked to remove or replace it. |
-| Credentials | Kernel-authenticated caller UID/GID/PID, parent search permissions and native owner/group/mode checks. Set-user-ID execution is disabled. |
+| Credentials | Kernel-authenticated caller UID/GID/PID, parent search permissions and native owner/group/mode checks. Set-user-ID execution is disabled. The server acts as root, so `chmod` passes on only the mode the QNX permission rules grant the caller (an owner outside the file's group does not get the set-group-ID bit), and a new file gets its set-ID bits only after it belongs to the caller. |
 | Execution | Native ELF loading through QNX's mmap helper. Actual passthrough and SSHFS execution are tested. |
 | Failure | Client signal/timeouts, ordinary busy/idle unmount, explicit forced detach and process-level recovery, with optional restart of a filesystem process that dies and an optional check before each restart. |
 
@@ -118,10 +118,13 @@ improves on. Each is the same with libfuse on Linux.
   ([linux-case-variant.txt](../proof/linux-case-variant.txt)); under
   `--restart` it is checked and served again. Use one spelling per file.
 - **A file removed while its handle is still held is hidden, not removed.** It
-  is renamed to `.qfuse-hidden.<pid>.<n>` in the same directory (libfuse:
-  `.fuse_hidden`) and removed after its release. A directory cannot be removed
+  is renamed to `.qfuse-hidden.<random>.<n>` in the same directory (libfuse:
+  `.fuse_hidden`) and removed after its release. The random part is chosen
+  when the filesystem starts, so another client cannot occupy the name in
+  advance. A directory cannot be removed
   while it contains one. Unlink and rmdir each wait up to 100 ms for a release
-  that is already on its way before falling back to this.
+  that is already on its way before falling back to this; the wait ends as
+  soon as the release completes or the client is interrupted.
 - **Releases run one at a time.** A release callback that never returns holds
   up every later release; opens then fail once the 1,024-handle budget is used,
   and an ordinary stop waits. `stop --force`, or a supervised restart after a

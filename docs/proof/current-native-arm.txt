@@ -1,15 +1,15 @@
 Complete native suite on the current core (aarch64le)
 Author-run, 2026-11-21 UTC. QNX 8.0 aarch64le, four-CPU QEMU guest (multi-threaded TCG),
 existing private SDK/runtime. Binaries were built from the working tree recorded in
-core-builds.json and deployed by deploy-completion-tests.sh, plus the exFAT port; all 47
+core-builds.json and deployed by deploy-completion-tests.sh, plus the exFAT port; all 48
 deployed files were checksum-matched to that build. No physical board and no outside-user
 result. Commands: run-conformance.sh --full, --namespace, --saturation, --realtime, --exfat,
 with the other guest idle. The emulator host was also running unrelated work; its load
 averages are in the first and last lines.
 
-##### aarch64le 2026-11-21T07:49:41Z  host load: 4.88 4.08 5.92
-CPU:AARCH64 Release:8.0.0  FreeMem:333MB/512MB BootTime:Nov 21 06:59:31 UTC 2026
-Processes: 21, Threads: 153
+##### aarch64le 2026-11-21T19:56:01Z  host load: 7.71 6.90 6.90
+CPU:AARCH64 Release:8.0.0  FreeMem:342MB/512MB BootTime:Nov 21 19:33:30 UTC 2026
+Processes: 21, Threads: 130
 Processor1: 1092604016 Cortex-A57 0MHz FPU 
 Processor2: 1092604016 Cortex-A57 0MHz FPU 
 Processor3: 1092604016 Cortex-A57 0MHz FPU 
@@ -73,7 +73,7 @@ PASS unrelated path completes while read remains held
 PASS priority-50 directory listing completes while read remains held
 PASS held client returns EINTR before callback release
 PASS late callback completion cannot reply to the client's next held request
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 2 ms at priority 60, 3 ms at default priority
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 3 ms at priority 60, 7 ms at default priority
 PASS held-callback isolation and client interruption
 QFuse: mounted /qfuse-stall (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
@@ -82,7 +82,7 @@ PASS unrelated path completes while read remains held
 PASS priority-50 directory listing completes while read remains held
 PASS held client returns ETIMEDOUT before callback release
 PASS late callback completion cannot reply to the client's next held request
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 5 ms at priority 60, 5 ms at default priority
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 6 ms at priority 60, 7 ms at default priority
 PASS held-callback isolation and client interruption
 QFuse: mounted /qfuse-stall (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
@@ -91,7 +91,7 @@ PASS unrelated path completes while read remains held
 PASS priority-50 directory listing completes while read remains held
 PASS held client returns EINTR before callback release
 PASS cancelled client closes and exits before callback release
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 2 ms at priority 60, 2 ms at default priority
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 3 ms at priority 60, 4 ms at default priority
 PASS held-callback isolation and client interruption
 QFuse: mounted /qfuse-stall (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
@@ -102,7 +102,7 @@ PASS held client returns EINTR before callback release
 PASS cancelled client closes and exits before callback release
 PASS interrupted close returns EAGAIN with fd closed before starting another flush
 PASS deferred flush executes and completes after the original callback unwinds
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 2 ms at priority 60, 3 ms at default priority
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 4 ms at priority 60, 9 ms at default priority
 PASS held-callback isolation and client interruption
 QFuse: mounted /qfuse-admin-test (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
@@ -210,41 +210,62 @@ QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operat
 PASS an open interrupted inside the filesystem's open releases its handle and attaches no descriptor
 PASS start replaces a state record whose process now belongs to another instance
 PASS close then unlink: the filesystem is never asked to remove a file it still holds
+INFO 60 close-then-unlink pairs by three clients took 1363 ms with 20 ms releases
 PASS close then rename over: the replaced file is released before it is replaced
 PASS unlink while open: the descriptor keeps working and the file is removed after its release
 PASS queued release: the name goes at once, and the removal still follows the release
-INFO unlink returned after 103 ms with its file's release queued behind a 400 ms one
+INFO unlink returned after 102 ms with its file's release queued behind a 400 ms one
+INFO an unlink interrupted after 20 ms returned after 22 ms with errno 4 while its file's 400 ms release was running
+PASS interruption: a client waiting for a release is let go when it is interrupted
 INFO init was told protocol 7.38, max_write 65536, max_read 65536
 PASS init: the filesystem is told a protocol revision and real transfer sizes
 PASS create: a filesystem with mknod and open but no create can create files
+PASS open flags: O_CREAT, O_EXCL and O_TRUNC never reach the filesystem's open; truncation is a separate callback
+PASS rewinddir: a rewound directory shows a file created since it was first read
 PASS readdir: a client that wants attributes makes QFuse ask the filesystem for them
 PASS direct_io: a file that reports size 0 is read to the end of its content
 INFO one write of 300000 returned 300000, one read of 300000 returned 300000; largest callback: write 65536, read 65536
 PASS large transfers: one read or write call is completed in full, in callbacks no larger than the filesystem was told
+INFO a read asking for 131072 bytes into a 4096-byte reply buffer returned 4096 and moved the position to 4096
+PASS short reply buffer: the client is told what fitted, not what it asked for
+INFO a file unlinked while open was renamed to /.qfuse-hidden.8f90c446918c6d56.1
+PASS hidden names: the name of a file removed while open cannot be predicted from the process id
 PASS append: a large appending write lands whole at the end of the file
+INFO after init asked for 16384: largest write callback 16384, largest read callback 16384, readdir asked for attributes 0 time(s)
+PASS init choices: a filesystem that lowers max_write and max_read and declines readdir-plus gets what it asked for
 PASS rmdir: a directory can be removed right after the file in it was closed and unlinked, with its release still queued
+INFO chmod 02755 by an owner outside the file's group: native errno 0 mode 0755 owner 21004:0; through the mount errno 0 mode 0755 owner 21004:0
+PASS chmod 02755 by an owner outside the file's group: the mount grants what the native filesystem grants
+INFO chmod 04755 by the owner: native errno 0 mode 4755 owner 21004:21004; through the mount errno 0 mode 4755 owner 21004:21004
+PASS chmod 04755 by the owner: the mount grants what the native filesystem grants
+INFO create with mode 06755: native errno 0 mode 6755 owner 21004:21004; through the mount errno 0 mode 6755 owner 21004:21004
+PASS create with mode 06755: the mount grants what the native filesystem grants
 PASS a killed filesystem process is started again and serves the same path
-INFO path served again 99 ms after SIGKILL
+INFO path served again 101 ms after SIGKILL
 PASS a second kill is recovered as well
 PASS a requested graceful stop is not undone by the supervisor
 PASS a forced stop is not undone by the supervisor
 PASS without --restart a killed filesystem stays down
 PASS a check that passes runs once before the restart, and the path is served again
 PASS a check that fails keeps the filesystem down, status says why, and stop clears it
+PASS a stop during a running check ends the check and leaves no state behind
+PASS a filesystem that keeps dying is left down after five restarts, and status says so
+PASS a restart attempt that fails leaves the mount down, and status says so
 QFuse: mounted /qfuse-priority (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
 PASS native priority inheritance: client priority 20 reached the callback unchanged, with authenticated caller PID
 PASS native priority inheritance: client priority 30 reached the callback unchanged, with authenticated caller PID
      pid tid name                         prio STATE          Blocked                     
-11153429   1 data/qfuse/qfuse-priority     10r SIGWAITINFO                                
-11153429   2 data/qfuse/qfuse-priority     10r RECEIVE        2                           
-11153429   3 data/qfuse/qfuse-priority     10r NANOSLEEP                                  
-11153429   4 data/qfuse/qfuse-priority     10r CONDVAR        (0x3862bc5020)              
-11153429   5 data/qfuse/qfuse-priority     10r RECEIVE        1                           
-11153429   6 data/qfuse/qfuse-priority     10r RECEIVE        1                           
-11153429   7 data/qfuse/qfuse-priority     10r RECEIVE        1                           
-11153429   8 data/qfuse/qfuse-priority     30r REPLY          122889                      
-11153429  10 data/qfuse/qfuse-priority     30r RECEIVE        1                           
+ 6332437   1 data/qfuse/qfuse-priority     10r SIGWAITINFO                                
+ 6332437   2 data/qfuse/qfuse-priority     10r RECEIVE        2                           
+ 6332437   3 data/qfuse/qfuse-priority     10r NANOSLEEP                                  
+ 6332437   4 data/qfuse/qfuse-priority     10r CONDVAR        (0x5a3cd93028)              
+ 6332437   5 data/qfuse/qfuse-priority     10r RECEIVE        1                           
+ 6332437   6 data/qfuse/qfuse-priority     10r RECEIVE        1                           
+ 6332437   7 data/qfuse/qfuse-priority     10r RECEIVE        1                           
+ 6332437   8 data/qfuse/qfuse-priority     30r REPLY          122889                      
+ 6332437   9 data/qfuse/qfuse-priority     30r RECEIVE        1                           
+ 6332437  10 data/qfuse/qfuse-priority     30r RECEIVE        1                           
 PASS QNX IPC priority and callback context evidence
 QFuse: mounted /qfuse-lifecycle (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
@@ -263,10 +284,11 @@ QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operat
 QFuse mounted executable ran
 PASS recovery: remounted after daemon death and executed the same binary
 PASS unmount after running a program: refused as text-busy while the memory manager holds the image
+PASS unmount with a client's file open: refused as busy for five seconds after a program was run from the mount
 QFuse: mounted /qfuse-inflight (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
      pid tid STATE          Blocked                     
-11333654   1 REPLY          11329557                    
+ 6512662   1 REPLY          6508565                     
 PASS in-flight precondition: real copier is kernel REPLY-blocked inside the held passthrough read
 PASS strict death deadline: error returned from the already-blocked read before the required deadline; partial copy rejected
 QFuse: mounted /qfuse-inflight (read-only, dispatch pending)
@@ -356,8 +378,8 @@ QFuse: mounted /qfuse-load (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
 PASS saturation precondition: all 32 admitted read clients are kernel REPLY-blocked while one callback is held
 PASS all 32 read waits return ETIMEDOUT before callback release, within the functional deadline
-INFO worst client lateness after its deadline: 21 ms
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 23 ms at priority 60, 24 ms at default priority
+INFO worst client lateness after its deadline: 25 ms
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 186 ms at priority 60, 189 ms at default priority
 PASS cancelled-waiter regression: unrelated file works at priority 10 before callback release
 PASS cancelled-waiter regression: unrelated file works at priority 50 before callback release
 PASS cancelled workers leave mutex waits without entering another held callback
@@ -365,8 +387,8 @@ QFuse: mounted /qfuse-load (read-only, dispatch pending)
 QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
 PASS saturation precondition: all 32 admitted read clients are kernel REPLY-blocked while one callback is held
 PASS all 32 read/open waits return EINTR before callback release, within the functional deadline
-INFO worst client lateness after its deadline: 24 ms
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 3 ms at priority 60, 4 ms at default priority
+INFO worst client lateness after its deadline: 51 ms
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 9 ms at priority 60, 11 ms at default priority
 PASS cancelled-waiter regression: unrelated file works at priority 10 before callback release
 PASS cancelled-waiter regression: unrelated file works at priority 50 before callback release
 PASS cancelled workers leave mutex waits without entering another held callback
@@ -375,8 +397,8 @@ QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operat
 PASS saturation precondition: all 32 admitted read clients are kernel REPLY-blocked while one callback is held
 PASS close-pressure precondition: healthy close waits while all admission slots are occupied
 PASS all 32 read/open waits return EINTR before callback release, within the functional deadline
-INFO worst client lateness after its deadline: 20 ms
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 2 ms at priority 60, 2 ms at default priority
+INFO worst client lateness after its deadline: 29 ms
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 2 ms at priority 60, 3 ms at default priority
 PASS close pressure: flush-capable healthy close succeeds after admission becomes available
 PASS cancelled-waiter regression: unrelated file works at priority 10 before callback release
 PASS cancelled-waiter regression: unrelated file works at priority 50 before callback release
@@ -386,12 +408,12 @@ QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operat
 PASS saturation precondition: all 32 admitted read clients are kernel REPLY-blocked while one callback is held
 PASS saturated mount answers a new open with EAGAIN while exit closes are queued
 PASS 40 of 40 killed clients holding healthy descriptors exited while admission stayed saturated
-INFO killed clients were reaped 1070 ms after SIGKILL
+INFO killed clients were reaped 1119 ms after SIGKILL
 PASS healthy close under a persistent stall returns EAGAIN within the close bound, descriptor closed
-INFO live close returned -1 errno=11 after 1013 ms
+INFO live close returned -1 errno=11 after 1005 ms
 PASS all 32 read/open waits return EINTR before callback release, within the functional deadline
-INFO worst client lateness after its deadline: 28 ms
-INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 11 ms at priority 60, 11 ms at default priority
+INFO worst client lateness after its deadline: 37 ms
+INFO largest 1 ms sleep overrun on any of 4 CPUs while measured: 12 ms at priority 60, 12 ms at default priority
 PASS cancelled-waiter regression: unrelated file works at priority 10 before callback release
 PASS cancelled-waiter regression: unrelated file works at priority 50 before callback release
 PASS cancelled workers leave mutex waits without entering another held callback
@@ -402,12 +424,12 @@ QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operat
 INFO two 1 kHz loops on CPU 0, sharing it with a filesystem whose callbacks use the processor and with its priority-10 clients; high-resolution timers; lateness in microseconds
 INFO                                      prio 60   prio 60   prio 60 |   prio 10
 INFO phase                                 median      99th       max |    median
-INFO no filesystem activity                   432       808      2551 |       322
-INFO filesystem busy (4 clients)              297       488       699 |      2227
-INFO one callback stalled, others busy        293       481      1267 |      2237
-INFO filesystem killed                        264       526      1730 |       286
-INFO turns completed by the priority-60 loop in each 3000 ms phase: 3002, 3001, 3001, 3000
-INFO filesystem reads completed: 512 while busy, 511 while one callback was stalled; 1082 callbacks ran at priority 10 to 10
+INFO no filesystem activity                   324      3310     12582 |       190
+INFO filesystem busy (4 clients)              248       812      2575 |      2179
+INFO one callback stalled, others busy        247       828      2958 |      2263
+INFO filesystem killed                         88       936      2577 |       199
+INFO turns completed by the priority-60 loop in each 3000 ms phase: 3001, 3001, 3001, 3001
+INFO filesystem reads completed: 414 while busy, 417 while one callback was stalled; 875 callbacks ran at priority 10 to 10
 PASS the filesystem's callbacks ran at their clients' priority
 PASS the load is real: the priority-10 loop on the same CPU falls behind while the filesystem is busy
 PASS the priority-60 loop keeps its timing while the filesystem is busy, stalled and killed
@@ -415,11 +437,11 @@ exit=0
 ### run-conformance.sh --exfat
 PASS native exFAT: format, mount, write/read across clusters, rename, Unicode and case-insensitive names, truncate, four concurrent clients, persistence across remount, removal, read-only mount
 INFO last check before restart: File system checking finished. No errors found.
-INFO synced files: 3 of 3 kills recovered, slowest 340 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no entry)
+INFO synced files: 3 of 3 kills recovered, slowest 361 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no entry)
 PASS exFAT killed mid-write three times: checked and served again each time, every synced file intact, volume passes its check afterwards
 INFO last check before restart: File system checking finished. No errors found.
-INFO files only closed: 3 of 3 kills recovered, slowest 265 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at -1, 0 and 0 of 196608 bytes (-1: no entry)
+INFO files only closed: 3 of 3 kills recovered, slowest 385 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and -1 of 196608 bytes (-1: no entry)
 PASS the same with a client that only writes and closes: every closed file intact, volume passes its check afterwards
 INFO no check, files only closed: 3 of 3 kills recovered; 9 files completed, 0 not intact; read-only check afterwards: no errors
 exit=0
-##### finished 2026-11-21T07:52:29Z  host load: 5.01 5.08 6.06
+##### finished 2026-11-21T20:00:10Z  host load: 6.42 6.67 6.81

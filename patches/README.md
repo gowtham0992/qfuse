@@ -3,12 +3,13 @@
 Passthrough builds without a source patch using the optional directory-entry
 adapter described in the [porting guide](../docs/guide/porting.md).
 
-`sshfs-qnx.patch` makes two changes to SSHFS 3.7.3. QNX skips setting
-FD_CLOEXEC on the Linux FUSE transport descriptor: QFuse uses native
-resource-manager IPC and has no such descriptor. And on QNX, directory entries
-that carry complete SFTP attributes are flagged `FUSE_FILL_DIR_PLUS`, so a
-directory listing can answer the stat calls that follow it. The callbacks and
-SFTP protocol code remain upstream. This patch is GPL-2.0-only.
+SSHFS builds and runs without a source change: QFuse's `fuse_session_fd()`
+returns -1, and SSHFS only warns that it could not set close-on-exec on a FUSE
+descriptor that does not exist here. `sshfs-qnx.patch` is an optional
+optimisation applied to the pinned SSHFS 3.7.3: on QNX, directory entries that
+carry complete SFTP attributes are flagged `FUSE_FILL_DIR_PLUS`, so a directory
+listing can answer the stat calls that follow it. The callbacks and SFTP
+protocol code remain upstream. This patch is GPL-2.0-only.
 
 `bindfs-qnx.patch` selects `O_DIRECTORY` when opening bindfs 1.18.4's backing
 folder on QNX, for its directory-descriptor operations. Bindfs also uses the

@@ -1,7 +1,8 @@
 The QNX patches against each upstream project's current branch
 Author-run, 2026-11-21 UTC, four-CPU QNX 8.0 QEMU guests (aarch64le and x86_64), against the
 QFuse library build recorded in core-builds.json. Done before the patches were offered upstream,
-because the ports in this repository are pinned to releases. The builds were copied over the
+because the ports in this repository are pinned to releases. The exFAT run was on the core as it stood
+earlier the same day, before the second-review fixes, and the SSHFS run on the current one. The builds were copied over the
 deployed ones for these runs only; the pinned builds were deployed again and checksum-matched
 afterwards. No physical target. Result lines only; the tail of each INFO line (the size of the
 file being written at each kill) is omitted here and is in new-gates.txt for the pinned build.
@@ -26,13 +27,15 @@ INFO files only closed: 3 of 3 kills recovered, slowest 263 ms including the che
 PASS the same with a client that only writes and closes: every closed file intact, volume passes its check afterwards
 INFO no check, files only closed: 3 of 3 kills recovered; 9 files completed, 0 not intact; read-only check afterwards: no errors
 
-SSHFS: libfuse/sshfs master ba33bab (3.7.7) with one change, "&& !defined(__QNXNTO__)" on the
-guard around the FD_CLOEXEC call. sshfs.c and cache.c were compiled directly with the
-definitions meson.build passes; meson itself was not run. The directory-attribute hunk of
-patches/sshfs-qnx.patch is not part of this build.
-Offered as https://github.com/libfuse/sshfs/pull/410
+SSHFS: libfuse/sshfs master ba33bab (3.7.7), with no source change. QFuse provides
+fuse_session_fd() returning -1, so the guard that an earlier version of this record applied is no
+longer needed; SSHFS prints one warning at start that it could not set close-on-exec on the FUSE
+descriptor. sshfs.c and cache.c were compiled directly with the definitions meson.build passes;
+meson itself was not run. Run on the current core after the exFAT section above was recorded.
+The pull request that offered the guard, https://github.com/libfuse/sshfs/pull/410, was
+withdrawn for that reason.
 
-== aarch64le read-only (upstream master ba33bab, 3.7.7, one-line guard)
+== aarch64le read-only (upstream master ba33bab, 3.7.7, unmodified)
 PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
 PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
 PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
@@ -44,7 +47,7 @@ PASS SSHFS: 200037 remote binary bytes match a separately transferred native ref
 PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
 PASS SSHFS: graceful shutdown, detached path and authenticated remount
 PASS SSHFS negative connection: authentication failure exits and detaches the staged mount
-== x86_64 read-only (upstream master ba33bab, 3.7.7, one-line guard)
+== x86_64 read-only (upstream master ba33bab, 3.7.7, unmodified)
 PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
 PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
 PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
@@ -57,10 +60,10 @@ PASS SSHFS: real authenticated remote greeting, directory, empty file, missing p
 PASS SSHFS: graceful shutdown, detached path and authenticated remount
 PASS SSHFS negative connection: authentication failure exits and detaches the staged mount
 
-== aarch64le writable
+== aarch64le writable (upstream master, unmodified)
 PASS SSHFS concurrent namespace: 8 clients create/write/rename/read/unlink independent files
 PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod, timestamps, rename, symlink, statfs and persisted remount
-== x86_64 writable
+== x86_64 writable (upstream master, unmodified)
 PASS SSHFS concurrent namespace: 8 clients create/write/rename/read/unlink independent files
 PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod, timestamps, rename, symlink, statfs and persisted remount
 

@@ -1,5 +1,5 @@
-Gates on the current core: release before removal, libfuse behaviour, restart and its check,
-unmount after running a program, real-time, exFAT and exFAT killed mid-write
+Gates on the current core: release before removal, libfuse behaviour, set-ID modes, restart
+and its check, unmount reasons, real-time, exFAT and exFAT killed mid-write
 Author-run, 2026-11-21 UTC, four-CPU QNX 8.0 QEMU guests, one guest at a time, as part of the
 complete runs in current-native-arm.txt and current-native-x86.txt. Result lines only.
 Timing figures are from emulated guests on a busy host: functional, not hardware latency.
@@ -7,109 +7,72 @@ In the real-time table the verdicts use medians; the 99th percentile and maximum
 host scheduling of the virtual CPU and are not judged.
 
 == aarch64le
-##### aarch64le 2026-11-21T07:49:41Z  host load: 4.88 4.08 5.92
+##### aarch64le 2026-11-21T19:56:01Z  host load: 7.71 6.90 6.90
 
 -- test-release-order
 PASS close then unlink: the filesystem is never asked to remove a file it still holds
-PASS close then rename over: the replaced file is released before it is replaced
-PASS unlink while open: the descriptor keeps working and the file is removed after its release
-PASS queued release: the name goes at once, and the removal still follows the release
-INFO unlink returned after 103 ms with its file's release queued behind a 400 ms one
-
--- test-compat
-INFO init was told protocol 7.38, max_write 65536, max_read 65536
-PASS init: the filesystem is told a protocol revision and real transfer sizes
-PASS create: a filesystem with mknod and open but no create can create files
-PASS readdir: a client that wants attributes makes QFuse ask the filesystem for them
-PASS direct_io: a file that reports size 0 is read to the end of its content
-INFO one write of 300000 returned 300000, one read of 300000 returned 300000; largest callback: write 65536, read 65536
-PASS large transfers: one read or write call is completed in full, in callbacks no larger than the filesystem was told
-PASS append: a large appending write lands whole at the end of the file
-PASS rmdir: a directory can be removed right after the file in it was closed and unlinked, with its release still queued
-
--- test-restart
-PASS a killed filesystem process is started again and serves the same path
-INFO path served again 99 ms after SIGKILL
-PASS a second kill is recovered as well
-PASS a requested graceful stop is not undone by the supervisor
-PASS a forced stop is not undone by the supervisor
-PASS without --restart a killed filesystem stays down
-PASS a check that passes runs once before the restart, and the path is served again
-PASS a check that fails keeps the filesystem down, status says why, and stop clears it
-
--- test-lifecycle (last check)
-PASS unmount after running a program: refused as text-busy while the memory manager holds the image
-
--- test-realtime
-INFO two 1 kHz loops on CPU 0, sharing it with a filesystem whose callbacks use the processor and with its priority-10 clients; high-resolution timers; lateness in microseconds
-INFO                                      prio 60   prio 60   prio 60 |   prio 10
-INFO phase                                 median      99th       max |    median
-INFO no filesystem activity                   432       808      2551 |       322
-INFO filesystem busy (4 clients)              297       488       699 |      2227
-INFO one callback stalled, others busy        293       481      1267 |      2237
-INFO filesystem killed                        264       526      1730 |       286
-INFO turns completed by the priority-60 loop in each 3000 ms phase: 3002, 3001, 3001, 3000
-INFO filesystem reads completed: 512 while busy, 511 while one callback was stalled; 1082 callbacks ran at priority 10 to 10
-PASS the filesystem's callbacks ran at their clients' priority
-PASS the load is real: the priority-10 loop on the same CPU falls behind while the filesystem is busy
-PASS the priority-60 loop keeps its timing while the filesystem is busy, stalled and killed
-
--- test-exfat
-PASS native exFAT: format, mount, write/read across clusters, rename, Unicode and case-insensitive names, truncate, four concurrent clients, persistence across remount, removal, read-only mount
-
--- test-exfat-crash
-INFO last check before restart: File system checking finished. No errors found.
-INFO synced files: 3 of 3 kills recovered, slowest 340 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no entry)
-PASS exFAT killed mid-write three times: checked and served again each time, every synced file intact, volume passes its check afterwards
-INFO last check before restart: File system checking finished. No errors found.
-INFO files only closed: 3 of 3 kills recovered, slowest 265 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at -1, 0 and 0 of 196608 bytes (-1: no entry)
-PASS the same with a client that only writes and closes: every closed file intact, volume passes its check afterwards
-INFO no check, files only closed: 3 of 3 kills recovered; 9 files completed, 0 not intact; read-only check afterwards: no errors
-
-== x86_64
-##### x86_64 2026-11-21T07:52:29Z  host load: 5.01 5.08 6.06
-
--- test-release-order
-PASS close then unlink: the filesystem is never asked to remove a file it still holds
+INFO 60 close-then-unlink pairs by three clients took 1363 ms with 20 ms releases
 PASS close then rename over: the replaced file is released before it is replaced
 PASS unlink while open: the descriptor keeps working and the file is removed after its release
 PASS queued release: the name goes at once, and the removal still follows the release
 INFO unlink returned after 102 ms with its file's release queued behind a 400 ms one
+INFO an unlink interrupted after 20 ms returned after 22 ms with errno 4 while its file's 400 ms release was running
+PASS interruption: a client waiting for a release is let go when it is interrupted
 
 -- test-compat
 INFO init was told protocol 7.38, max_write 65536, max_read 65536
 PASS init: the filesystem is told a protocol revision and real transfer sizes
 PASS create: a filesystem with mknod and open but no create can create files
+PASS open flags: O_CREAT, O_EXCL and O_TRUNC never reach the filesystem's open; truncation is a separate callback
+PASS rewinddir: a rewound directory shows a file created since it was first read
 PASS readdir: a client that wants attributes makes QFuse ask the filesystem for them
 PASS direct_io: a file that reports size 0 is read to the end of its content
 INFO one write of 300000 returned 300000, one read of 300000 returned 300000; largest callback: write 65536, read 65536
 PASS large transfers: one read or write call is completed in full, in callbacks no larger than the filesystem was told
+INFO a read asking for 131072 bytes into a 4096-byte reply buffer returned 4096 and moved the position to 4096
+PASS short reply buffer: the client is told what fitted, not what it asked for
+INFO a file unlinked while open was renamed to /.qfuse-hidden.8f90c446918c6d56.1
+PASS hidden names: the name of a file removed while open cannot be predicted from the process id
 PASS append: a large appending write lands whole at the end of the file
+INFO after init asked for 16384: largest write callback 16384, largest read callback 16384, readdir asked for attributes 0 time(s)
+PASS init choices: a filesystem that lowers max_write and max_read and declines readdir-plus gets what it asked for
 PASS rmdir: a directory can be removed right after the file in it was closed and unlinked, with its release still queued
+
+-- test-modes
+INFO chmod 02755 by an owner outside the file's group: native errno 0 mode 0755 owner 21004:0; through the mount errno 0 mode 0755 owner 21004:0
+PASS chmod 02755 by an owner outside the file's group: the mount grants what the native filesystem grants
+INFO chmod 04755 by the owner: native errno 0 mode 4755 owner 21004:21004; through the mount errno 0 mode 4755 owner 21004:21004
+PASS chmod 04755 by the owner: the mount grants what the native filesystem grants
+INFO create with mode 06755: native errno 0 mode 6755 owner 21004:21004; through the mount errno 0 mode 6755 owner 21004:21004
+PASS create with mode 06755: the mount grants what the native filesystem grants
 
 -- test-restart
 PASS a killed filesystem process is started again and serves the same path
-INFO path served again 98 ms after SIGKILL
+INFO path served again 101 ms after SIGKILL
 PASS a second kill is recovered as well
 PASS a requested graceful stop is not undone by the supervisor
 PASS a forced stop is not undone by the supervisor
 PASS without --restart a killed filesystem stays down
 PASS a check that passes runs once before the restart, and the path is served again
 PASS a check that fails keeps the filesystem down, status says why, and stop clears it
+PASS a stop during a running check ends the check and leaves no state behind
+PASS a filesystem that keeps dying is left down after five restarts, and status says so
+PASS a restart attempt that fails leaves the mount down, and status says so
 
--- test-lifecycle (last check)
+-- test-lifecycle (last two checks)
 PASS unmount after running a program: refused as text-busy while the memory manager holds the image
+PASS unmount with a client's file open: refused as busy for five seconds after a program was run from the mount
 
 -- test-realtime
 INFO two 1 kHz loops on CPU 0, sharing it with a filesystem whose callbacks use the processor and with its priority-10 clients; high-resolution timers; lateness in microseconds
 INFO                                      prio 60   prio 60   prio 60 |   prio 10
 INFO phase                                 median      99th       max |    median
-INFO no filesystem activity                   415       970     11984 |       271
-INFO filesystem busy (4 clients)              323       454       528 |      2238
-INFO one callback stalled, others busy        298       444       529 |      2201
-INFO filesystem killed                        365       476      1192 |       189
+INFO no filesystem activity                   324      3310     12582 |       190
+INFO filesystem busy (4 clients)              248       812      2575 |      2179
+INFO one callback stalled, others busy        247       828      2958 |      2263
+INFO filesystem killed                         88       936      2577 |       199
 INFO turns completed by the priority-60 loop in each 3000 ms phase: 3001, 3001, 3001, 3001
-INFO filesystem reads completed: 532 while busy, 531 while one callback was stalled; 1124 callbacks ran at priority 10 to 10
+INFO filesystem reads completed: 414 while busy, 417 while one callback was stalled; 875 callbacks ran at priority 10 to 10
 PASS the filesystem's callbacks ran at their clients' priority
 PASS the load is real: the priority-10 loop on the same CPU falls behind while the filesystem is busy
 PASS the priority-60 loop keeps its timing while the filesystem is busy, stalled and killed
@@ -119,10 +82,93 @@ PASS native exFAT: format, mount, write/read across clusters, rename, Unicode an
 
 -- test-exfat-crash
 INFO last check before restart: File system checking finished. No errors found.
-INFO synced files: 3 of 3 kills recovered, slowest 186 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no entry)
+INFO synced files: 3 of 3 kills recovered, slowest 361 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no entry)
 PASS exFAT killed mid-write three times: checked and served again each time, every synced file intact, volume passes its check afterwards
 INFO last check before restart: File system checking finished. No errors found.
-INFO files only closed: 3 of 3 kills recovered, slowest 263 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no entry)
+INFO files only closed: 3 of 3 kills recovered, slowest 385 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and -1 of 196608 bytes (-1: no entry)
 PASS the same with a client that only writes and closes: every closed file intact, volume passes its check afterwards
-INFO no check, files only closed: 3 of 3 kills recovered; 10 files completed, 0 not intact; read-only check afterwards: no errors
+INFO no check, files only closed: 3 of 3 kills recovered; 9 files completed, 0 not intact; read-only check afterwards: no errors
+
+== x86_64
+##### x86_64 2026-11-21T20:00:10Z  host load: 6.42 6.67 6.81
+
+-- test-release-order
+PASS close then unlink: the filesystem is never asked to remove a file it still holds
+INFO 60 close-then-unlink pairs by three clients took 1299 ms with 20 ms releases
+PASS close then rename over: the replaced file is released before it is replaced
+PASS unlink while open: the descriptor keeps working and the file is removed after its release
+PASS queued release: the name goes at once, and the removal still follows the release
+INFO unlink returned after 103 ms with its file's release queued behind a 400 ms one
+INFO an unlink interrupted after 20 ms returned after 25 ms with errno 4 while its file's 400 ms release was running
+PASS interruption: a client waiting for a release is let go when it is interrupted
+
+-- test-compat
+INFO init was told protocol 7.38, max_write 65536, max_read 65536
+PASS init: the filesystem is told a protocol revision and real transfer sizes
+PASS create: a filesystem with mknod and open but no create can create files
+PASS open flags: O_CREAT, O_EXCL and O_TRUNC never reach the filesystem's open; truncation is a separate callback
+PASS rewinddir: a rewound directory shows a file created since it was first read
+PASS readdir: a client that wants attributes makes QFuse ask the filesystem for them
+PASS direct_io: a file that reports size 0 is read to the end of its content
+INFO one write of 300000 returned 300000, one read of 300000 returned 300000; largest callback: write 65536, read 65536
+PASS large transfers: one read or write call is completed in full, in callbacks no larger than the filesystem was told
+INFO a read asking for 131072 bytes into a 4096-byte reply buffer returned 4096 and moved the position to 4096
+PASS short reply buffer: the client is told what fitted, not what it asked for
+INFO a file unlinked while open was renamed to /.qfuse-hidden.5603ba16d6a78cca.1
+PASS hidden names: the name of a file removed while open cannot be predicted from the process id
+PASS append: a large appending write lands whole at the end of the file
+INFO after init asked for 16384: largest write callback 16384, largest read callback 16384, readdir asked for attributes 0 time(s)
+PASS init choices: a filesystem that lowers max_write and max_read and declines readdir-plus gets what it asked for
+PASS rmdir: a directory can be removed right after the file in it was closed and unlinked, with its release still queued
+
+-- test-modes
+INFO chmod 02755 by an owner outside the file's group: native errno 0 mode 0755 owner 21004:0; through the mount errno 0 mode 0755 owner 21004:0
+PASS chmod 02755 by an owner outside the file's group: the mount grants what the native filesystem grants
+INFO chmod 04755 by the owner: native errno 0 mode 4755 owner 21004:21004; through the mount errno 0 mode 4755 owner 21004:21004
+PASS chmod 04755 by the owner: the mount grants what the native filesystem grants
+INFO create with mode 06755: native errno 0 mode 6755 owner 21004:21004; through the mount errno 0 mode 6755 owner 21004:21004
+PASS create with mode 06755: the mount grants what the native filesystem grants
+
+-- test-restart
+PASS a killed filesystem process is started again and serves the same path
+INFO path served again 100 ms after SIGKILL
+PASS a second kill is recovered as well
+PASS a requested graceful stop is not undone by the supervisor
+PASS a forced stop is not undone by the supervisor
+PASS without --restart a killed filesystem stays down
+PASS a check that passes runs once before the restart, and the path is served again
+PASS a check that fails keeps the filesystem down, status says why, and stop clears it
+PASS a stop during a running check ends the check and leaves no state behind
+PASS a filesystem that keeps dying is left down after five restarts, and status says so
+PASS a restart attempt that fails leaves the mount down, and status says so
+
+-- test-lifecycle (last two checks)
+PASS unmount after running a program: refused as text-busy while the memory manager holds the image
+PASS unmount with a client's file open: refused as busy for five seconds after a program was run from the mount
+
+-- test-realtime
+INFO two 1 kHz loops on CPU 0, sharing it with a filesystem whose callbacks use the processor and with its priority-10 clients; high-resolution timers; lateness in microseconds
+INFO                                      prio 60   prio 60   prio 60 |   prio 10
+INFO phase                                 median      99th       max |    median
+INFO no filesystem activity                   267      1412      9553 |       101
+INFO filesystem busy (4 clients)              226      1420     11187 |      2122
+INFO one callback stalled, others busy        224       427      2835 |      2191
+INFO filesystem killed                        271      2511      9388 |        99
+INFO turns completed by the priority-60 loop in each 3000 ms phase: 3001, 3001, 3001, 3001
+INFO filesystem reads completed: 484 while busy, 507 while one callback was stalled; 1048 callbacks ran at priority 10 to 10
+PASS the filesystem's callbacks ran at their clients' priority
+PASS the load is real: the priority-10 loop on the same CPU falls behind while the filesystem is busy
+PASS the priority-60 loop keeps its timing while the filesystem is busy, stalled and killed
+
+-- test-exfat
+PASS native exFAT: format, mount, write/read across clusters, rename, Unicode and case-insensitive names, truncate, four concurrent clients, persistence across remount, removal, read-only mount
+
+-- test-exfat-crash
+INFO last check before restart: File system checking finished. No errors found.
+INFO synced files: 3 of 3 kills recovered, slowest 417 ms including the check; 7 files completed, 0 not intact; the file being written at each kill was left at 196608, 0 and 0 of 196608 bytes (-1: no entry)
+PASS exFAT killed mid-write three times: checked and served again each time, every synced file intact, volume passes its check afterwards
+INFO last check before restart: File system checking finished. No errors found.
+INFO files only closed: 3 of 3 kills recovered, slowest 458 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at -1, -1 and -1 of 196608 bytes (-1: no entry)
+PASS the same with a client that only writes and closes: every closed file intact, volume passes its check afterwards
+INFO no check, files only closed: 3 of 3 kills recovered; 7 files completed, 0 not intact; read-only check afterwards: no errors
 

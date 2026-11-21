@@ -1,8 +1,8 @@
 [
   {
     "scene": "intro",
-    "caption": "QFuse runs filesystems written for Linux's FUSE on QNX 8.0, as native resource managers, with no kernel module. The Linux exFAT driver needed seven added lines, and SSHFS twelve. This is real output from QNX 8.0 in QEMU, on four ARM cores.",
-    "say": "Q Fuse runs filesystems written for Linux's FUSE on QNX 8, as native resource managers, with no kernel module. The Linux ex fat driver needed seven added lines, and S S H F S twelve. This is real output from QNX 8, in QEMU, on four ARM cores."
+    "caption": "QFuse runs filesystems written for Linux's FUSE on QNX 8.0, as native resource managers, with no kernel module. The Linux exFAT driver needed seven added lines; SSHFS needs none. This is real output from QNX 8.0 in QEMU, on four ARM cores.",
+    "say": "Q Fuse runs filesystems written for Linux's FUSE on QNX 8, as native resource managers, with no kernel module. The Linux ex fat driver needed seven added lines. S S H F S needs none. This is real output from QNX 8, in QEMU, on four ARM cores."
   },
   {
     "scene": "A card formatted on a Mac",
@@ -31,7 +31,7 @@
   },
   {
     "scene": "outro",
-    "caption": "QFuse is experimental: a tested subset of the FUSE 3 API, verified in QEMU on x86 and ARM. The source, tests, evidence and a porting codelab are on GitHub, and the build recipe is proposed to qnx-ports.",
-    "say": "Q Fuse is experimental: a tested subset of the FUSE 3 A P I, verified in QEMU on x86 and ARM. The source, tests, evidence, and a porting code lab are on GitHub, and the build recipe is proposed to QNX ports."
+    "caption": "The source, the tests and their evidence, and a 30-minute codelab that ports the exFAT driver are on GitHub, and the build recipe is proposed to qnx-ports. QFuse is experimental: a tested subset of the FUSE 3 API, verified in QEMU on x86 and ARM.",
+    "say": "The source, the tests and their evidence, and a thirty minute code lab that ports the ex fat driver, are on GitHub, and the build recipe is proposed to QNX ports. Q Fuse is experimental: a tested subset of the FUSE 3 A P I, verified in QEMU on x86 and ARM."
   }
 ]

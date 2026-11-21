@@ -215,7 +215,7 @@ int main(int argc, char **argv)
                 const char *step = "create";
                 int out = open(mine, O_CREAT | O_EXCL | O_RDWR, 0644);
                 int ok = out >= 0;
-                /* Transfers above 64 KiB are completed in parts, as POSIX allows. */
+                /* Portable clients loop; QFuse itself completes a transfer in one call. */
                 for (size_t at = 0; ok && at < sizeof(block);) {
                     ssize_t n = write(out, block + at, sizeof(block) - at);
                     step = "write", ok = n > 0;

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT
  * qfuse-mount --restart: a filesystem process that dies is started again and
  * serves the same path; a requested stop, graceful or forced, stays stopped;
- * an unsupervised mount is not restarted.
+ * an unsupervised mount is not restarted. With --check, a command runs before
+ * each restart and a failing one leaves the mount down, with the reason shown.
  */
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -89,6 +90,12 @@ static int start(int restart)
     const char *supervised[] = {MOUNTER, "start", "--restart", mount, "--", HELLO, "-f", mount, NULL};
     const char *plain[] = {MOUNTER, "start", mount, "--", HELLO, "-f", mount, NULL};
     return run(restart ? supervised : plain, NULL, 0);
+}
+static int start_checked(const char *check)
+{
+    const char *argv[] = {MOUNTER, "start", "--restart", "--check", check, mount,
+                          "--",    HELLO,   "-f",        mount,     NULL};
+    return run(argv, NULL, 0);
 }
 static int stop(int force)
 {
@@ -181,7 +188,7 @@ int main(void)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGALRM, timeout_test);
-    alarm(120);
+    alarm(180);
     CHECK(mkdtemp(root));
     atexit(cleanup);
     snprintf(state, sizeof(state), "%s/run", root);
@@ -225,6 +232,36 @@ int main(void)
     pid_t unsupervised = plain ? served_by() : 0;
     plain = plain && unsupervised > 0 && !kill(unsupervised, SIGKILL) && stays_down();
     verdict(plain, "without --restart a killed filesystem stays down");
+
+    /* A check given with --check runs before each restart and decides it. */
+    char ran[600], command[700];
+    snprintf(ran, sizeof(ran), "%s/check-ran", root);
+    snprintf(command, sizeof(command), "echo ran >> %s", ran);
+    int checked = start_checked(command) == 0 && serving();
+    struct stat st;
+    int early = checked && !stat(ran, &st);
+    pid_t guarded = checked ? served_by() : 0;
+    checked = checked && guarded > 0 && !kill(guarded, SIGKILL) &&
+              recovered(guarded, 10000000000ULL, &took);
+    int once = checked && !stat(ran, &st) && st.st_size == 4;
+    unlink(ran);
+    verdict(checked && !early && once,
+            "a check that passes runs once before the restart, and the path is served again");
+    quiet = 1;
+    (void)stop(0);
+    (void)stays_down();
+    quiet = 0;
+
+    int refused = start_checked("echo volume damaged; exit 7") == 0 && serving();
+    guarded = refused ? served_by() : 0;
+    refused = refused && guarded > 0 && !kill(guarded, SIGKILL) && stays_down();
+    int code = refused ? run(query, status, sizeof(status)) : -1;
+    int explained = code == 3 && strstr(status, "check before restart failed (status 7)") != NULL;
+    if (refused && !explained)
+        fprintf(stderr, "status exit %d says: %s\n", code, status);
+    int cleared = refused && stop(0) == 0 && start(0) == 0 && serving() && stop(0) == 0;
+    verdict(refused && explained && cleared,
+            "a check that fails keeps the filesystem down, status says why, and stop clears it");
     alarm(0);
     return failures ? 1 : 0;
 }

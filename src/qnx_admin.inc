@@ -96,16 +96,11 @@ static void *admin_loop(void *unused)
             continue;
         }
         if (command == QFUSE_ADMIN_STOP && !(message.request.flags & QFUSE_ADMIN_FORCE)) {
-            int busy = 0;
             state_lock();
-            for (struct node *n = server.nodes; n; n = n->next)
-                if (n->opens) {
-                    busy = 1;
-                    break;
-                }
+            int refusal = unmount_refusal();
             state_unlock();
-            if (busy) {
-                MsgError(id, EBUSY);
+            if (refusal) {
+                MsgError(id, refusal);
                 continue;
             }
         }

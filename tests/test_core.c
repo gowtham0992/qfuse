@@ -45,7 +45,7 @@ int fuse_main_real(int argc, char **argv, const struct fuse_operations *ops,
     assert(S_ISREG(st.st_mode) && st.st_size == 13);
     assert(qf_getattr(&r, "/missing", &st, NULL) == -ENOENT);
     struct listing list = {0};
-    assert(qf_readdir(&r, "/", &list, fill, 0, &fi) == 0);
+    assert(qf_readdir(&r, "/", &list, fill, 0, &fi, 0) == 0);
     assert(list.count == 3);
     assert(strcmp(list.names[0], ".") == 0);
     assert(strcmp(list.names[1], "..") == 0);
@@ -81,7 +81,9 @@ static int marker, destroyed;
 static void *initialize(struct fuse_conn_info *conn, struct fuse_config *config)
 {
     (void)config;
-    assert(conn->capable == 0);
+    /* No kernel connection exists; the core reports what callbacks really get. */
+    assert(conn->proto_major == 7 && conn->max_write == QF_TRANSFER_LIMIT &&
+           conn->max_read == QF_TRANSFER_LIMIT && conn->capable == FUSE_CAP_READDIRPLUS);
     assert(fuse_get_context()->private_data == &destroyed);
     return &marker;
 }
@@ -129,7 +131,7 @@ static void test_context_and_lifecycle(void)
     assert(pthread_join(a, NULL) == 0 && pthread_join(b, NULL) == 0);
     struct fuse_file_info fi = {0}; char buf[1];
     assert(qf_read(&first, "/", buf, 1, 0, &fi) == -EIO);
-    assert(qf_readdir(&first, "/", NULL, fill, 0, &fi) == -ENOSYS);
+    assert(qf_readdir(&first, "/", NULL, fill, 0, &fi, 0) == -ENOSYS);
     qf_session_stop(&s); qf_session_stop(&s);
     assert(destroyed == 1 && fuse_get_context() == NULL);
     ops = (struct fuse_operations){0};

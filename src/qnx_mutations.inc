@@ -117,8 +117,8 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, iofunc_ocb_t *base)
     if (off < 0)
         return EINVAL;
     size_t count = _IO_WRITE_GET_NBYTES(msg);
-    if (count > READ_LIMIT)
-        count = READ_LIMIT;
+    if (count > TRANSFER_MAX)
+        count = TRANSFER_MAX;
     struct qf_request r;
     struct _client_info *info = NULL;
     e = request(ctp, base->ioflag, &r, &info);
@@ -140,27 +140,41 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, iofunc_ocb_t *base)
         e = EOVERFLOW;
         goto done;
     }
-    char *data = malloc(count ? count : 1);
+    size_t room = count < READ_LIMIT ? count : READ_LIMIT;
+    char *data = malloc(room ? room : 1);
     if (!data) {
         e = ENOMEM;
         goto done;
     }
-    if (resmgr_msgget(ctp, data, count, header) != (ssize_t)count) {
-        free(data);
-        e = EINVAL;
-        goto done;
+    /* A callback is given at most READ_LIMIT. A larger write is completed
+     * here, piece by piece from the client's message, so the client sees one
+     * full write, as on a native filesystem. An error or a short piece after
+     * some data is reported as the data written. */
+    size_t written = 0;
+    int result;
+    for (;;) {
+        size_t piece = count - written < READ_LIMIT ? count - written : READ_LIMIT;
+        if (resmgr_msgget(ctp, data, piece, header + written) != (ssize_t)piece) {
+            result = -EINVAL;
+            break;
+        }
+        result = qf_write(&r, n->path, data, piece, off + (off_t)written, &f->handle->fi);
+        if (result <= 0)
+            break;
+        written += (size_t)result;
+        if ((size_t)result < piece || written == count || request_cancelled())
+            break;
     }
-    int result = qf_write(&r, n->path, data, count, off, &f->handle->fi);
     free(data);
-    if (result < 0) {
+    if (result < 0 && !written) {
         e = -result;
         goto done;
     }
     if (xtype == _IO_XTYPE_NONE)
-        base->offset = off + result;
-    if (off + result > base->attr->nbytes)
-        base->attr->nbytes = off + result;
-    _IO_SET_WRITE_NBYTES(ctp, result);
+        base->offset = off + (off_t)written;
+    if (off + (off_t)written > base->attr->nbytes)
+        base->attr->nbytes = off + (off_t)written;
+    _IO_SET_WRITE_NBYTES(ctp, written);
     e = EOK;
 done:
     iofunc_client_info_ext_free(&info);
@@ -874,13 +888,15 @@ static int io_mount(resmgr_context_t *ctp, io_mount_t *msg, iofunc_attr_t *handl
     iofunc_client_info_ext_free(&info);
     if (e)
         return e;
-    for (struct node *n = server.nodes; !(extra->flags & _MOUNT_FORCE) && n; n = n->next)
-        if (n->opens) {
-            if (trace_messages || getenv("QFUSE_TRACE_BUSY"))
-                fprintf(stderr, "QFuse busy node=%s opens=%u attr_count=%u\n", n->path, n->opens,
-                        n->attr.count);
-            return EBUSY;
-        }
+    int refusal = extra->flags & _MOUNT_FORCE ? 0 : unmount_refusal();
+    if (refusal) {
+        if (trace_messages || getenv("QFUSE_TRACE_BUSY"))
+            for (struct node *n = server.nodes; n; n = n->next)
+                if (n->opens)
+                    fprintf(stderr, "QFuse busy node=%s opens=%u memory-manager=%u\n", n->path,
+                            n->opens, n->pager_opens);
+        return refusal;
+    }
     /* Reply before requesting loop shutdown, so teardown cannot race the reply. */
     resmgr_msgreply(ctp, NULL, 0);
     fuse_exit(server.owner);

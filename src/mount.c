@@ -131,7 +131,9 @@ static void paths(const char *mount, char record[PATH_SIZE], char lock[PATH_SIZE
     }
 }
 /* Companion files beside a mount's state record: "<hash>.super" names a live
- * supervisor and its restart count; "<hash>.stop" tells it a stop was asked for. */
+ * supervisor and its restart count; "<hash>.stop" tells it a stop was asked for;
+ * "<hash>.check" keeps the output of the last check before a restart, and
+ * "<hash>.held" its status when that check failed and nothing was restarted. */
 static void companion(const char *record, const char *suffix, char out[PATH_SIZE])
 {
     size_t n = strlen(record);
@@ -331,6 +333,55 @@ static void note_supervisor(const char *record, unsigned restarts)
         unlink(path);
     close(fd);
 }
+/* The administrator's check before a restart, run by the shell with its
+ * output kept beside the mount state. Returns its exit status, or 128 plus
+ * the signal that ended it. */
+static int run_check(const char *record, const char *check)
+{
+    char out[PATH_SIZE];
+    companion(record, ".check", out);
+    pid_t pid = fork();
+    if (pid == -1)
+        return 127;
+    if (!pid) {
+        int fd = secure_open(out, O_WRONLY | O_CREAT | O_TRUNC);
+        if (fd == -1)
+            _exit(127);
+        dup2(fd, STDOUT_FILENO);
+        dup2(fd, STDERR_FILENO);
+        umask(child_umask);
+        execl("/bin/sh", "sh", "-c", check, (char *)NULL);
+        _exit(127);
+    }
+    int status;
+    while (waitpid(pid, &status, 0) == -1 && errno == EINTR) {
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
+static void note_held(const char *record, int status)
+{
+    char path[PATH_SIZE], text[32];
+    companion(record, ".held", path);
+    int fd = secure_open(path, O_WRONLY | O_CREAT | O_TRUNC);
+    if (fd == -1)
+        return;
+    int n = snprintf(text, sizeof(text), "%d\n", status);
+    if (write(fd, text, (size_t)n) != n)
+        unlink(path);
+    close(fd);
+}
+/* Was this mount left down because its check failed? */
+static int held(const char *record, int *status)
+{
+    char path[PATH_SIZE], text[32] = {0};
+    companion(record, ".held", path);
+    int fd = secure_open(path, O_RDONLY);
+    if (fd == -1)
+        return 0;
+    ssize_t n = read(fd, text, sizeof(text) - 1);
+    close(fd);
+    return n > 0 && sscanf(text, "%d", status) == 1;
+}
 static int start_mount(const char *mount, char **command, unsigned timeout)
 {
     if (beneath(mount, "/dev") || beneath(mount, "/proc") || beneath(mount, "/system") ||
@@ -495,10 +546,47 @@ static int manage(const char *action, const char *mount, int force)
         fail("startup state was interrupted; inspect the process before adopting it");
     }
     struct qfuse_admin_status status;
-    if (control(&r, QFUSE_ADMIN_STATUS, 0, &status, 1))
-        fail("instance unavailable or changed");
     unsigned restarts = 0;
     pid_t supervisor = supervisor_of(record, &restarts);
+    if (control(&r, QFUSE_ADMIN_STATUS, 0, &status, 1)) {
+        int e = errno, code = 0, stopping = !strcmp(action, "stop");
+        char note[PATH_SIZE];
+        if (supervisor) {
+            /* The filesystem is down and its supervisor is between a death
+             * and a restart, for instance running its check. */
+            if (!stopping) {
+                printf("%s: down, restart pending (supervisor pid %ld)\n", mount,
+                       (long)supervisor);
+                return 3;
+            }
+            companion(record, ".stop", note);
+            int m = secure_open(note, O_WRONLY | O_CREAT | O_TRUNC);
+            if (m == -1)
+                fail("record stop request");
+            close(m);
+            close(locked);
+            printf("Stop recorded for %s: it is down and will not be restarted\n", mount);
+            return 0;
+        }
+        if (held(record, &code)) {
+            companion(record, ".check", note);
+            if (!stopping) {
+                printf("%s: down, not restarted: the check before restart failed (status %d)\n"
+                       "Check output: %s\n",
+                       mount, code, note);
+                return 3;
+            }
+            unlink(note);
+            companion(record, ".held", note);
+            unlink(note);
+            unlink(record);
+            close(locked);
+            printf("Cleared %s: it was down after a failed check\n", mount);
+            return 0;
+        }
+        errno = e;
+        fail("instance unavailable or changed");
+    }
     if (!strcmp(action, "status")) {
         print_status(&status);
         if (supervisor)
@@ -520,6 +608,9 @@ static int manage(const char *action, const char *mount, int force)
         if (supervisor)
             unlink(marker);
         errno = e;
+        if (e == ETXTBSY)
+            fail("stop refused: only a program that was run from this mount is still held, by "
+                 "the system's memory manager. If it is no longer running, use --force");
         fail("stop refused (close files or use --force)");
     }
     uint64_t end = now() + 3000000000ULL;
@@ -561,13 +652,17 @@ static int manage(const char *action, const char *mount, int force)
 }
 /* Stay behind as the filesystem's parent. An exit that was not requested
  * through `stop`, and was not a clean exit, starts the filesystem again. */
-static void supervise(const char *mount, char **command, unsigned timeout, int ready_fd)
+static void supervise(const char *mount, char **command, unsigned timeout, int ready_fd,
+                      const char *check)
 {
     char record[PATH_SIZE], lock[PATH_SIZE], log[PATH_SIZE], marker[PATH_SIZE], super[PATH_SIZE];
+    char held_note[PATH_SIZE];
     paths(mount, record, lock, log);
     companion(record, ".stop", marker);
     companion(record, ".super", super);
+    companion(record, ".held", held_note);
     unlink(marker);
+    unlink(held_note);
     unsigned restarts = 0, recent = 0;
     uint64_t window = now();
     for (;;) {
@@ -608,11 +703,28 @@ static void supervise(const char *mount, char **command, unsigned timeout, int r
             unlink(super);
             _exit(1);
         }
+        /* A filesystem that died may have left its storage inconsistent. The
+         * check decides whether it is served again: a filesystem check for a
+         * disk format, for example. A failing check leaves the mount down. */
+        int failed = check ? run_check(record, check) : 0;
+        if (!failed)
+            pause_short();
+        /* A stop may have been asked for while the filesystem was down. */
+        if (!lstat(marker, &st)) {
+            unlink(marker);
+            unlink(super);
+            _exit(0);
+        }
+        if (failed) {
+            note_held(record, failed);
+            unlink(super);
+            _exit(1);
+        }
         restarts++;
-        pause_short();
     }
 }
-static int start_supervised(const char *mount, char **command, unsigned timeout)
+static int start_supervised(const char *mount, char **command, unsigned timeout,
+                            const char *check)
 {
     int ready[2];
     if (pipe(ready))
@@ -625,7 +737,7 @@ static int start_supervised(const char *mount, char **command, unsigned timeout)
         close(ready[0]);
         if (setsid() == -1)
             _exit(126);
-        supervise(mount, command, timeout, ready[1]);
+        supervise(mount, command, timeout, ready[1], check);
         _exit(1);
     }
     close(ready[1]);
@@ -644,9 +756,10 @@ static int start_supervised(const char *mount, char **command, unsigned timeout)
 static void usage(void)
 {
     fputs("Usage:\n  qfuse-mount sshfs [--restart] [-F config] [--rw] REMOTE MOUNT\n"
-          "  qfuse-mount start [--restart] MOUNT -- PROGRAM ARG...\n  qfuse-mount status MOUNT\n"
-          "  qfuse-mount stop [--force] MOUNT\n"
-          "--restart keeps a supervisor that starts the filesystem again after an abnormal exit.\n",
+          "  qfuse-mount start [--restart [--check COMMAND]] MOUNT -- PROGRAM ARG...\n"
+          "  qfuse-mount status MOUNT\n  qfuse-mount stop [--force] MOUNT\n"
+          "--restart keeps a supervisor that starts the filesystem again after an abnormal exit.\n"
+          "--check runs COMMAND with sh before each restart; if it fails, the mount stays down.\n",
           stderr);
 }
 int main(int argc, char **argv)
@@ -681,14 +794,19 @@ int main(int argc, char **argv)
         return manage(argv[1], mount, force);
     }
     if (!strcmp(argv[1], "start")) {
-        int restart = !strcmp(argv[2], "--restart");
-        if (argc < 5 + restart || strcmp(argv[3 + restart], "--") ||
-            !clean_absolute(argv[2 + restart])) {
+        int restart = !strcmp(argv[2], "--restart"), at = 2 + restart;
+        const char *check = NULL;
+        if (restart && argc > at + 1 && !strcmp(argv[at], "--check")) {
+            check = argv[at + 1];
+            at += 2;
+        }
+        if (argc < at + 3 || strcmp(argv[at + 1], "--") || !clean_absolute(argv[at]) ||
+            (check && !*check)) {
             usage();
             return 2;
         }
-        return restart ? start_supervised(argv[3], &argv[5], 20)
-                       : start_mount(argv[2], &argv[4], 20);
+        return restart ? start_supervised(argv[at], &argv[at + 2], 20, check)
+                       : start_mount(argv[at], &argv[at + 2], 20);
     }
     if (!strcmp(argv[1], "sshfs")) {
         const char *config = NULL;
@@ -737,7 +855,7 @@ int main(int argc, char **argv)
         command[n++] = rw ? "rw,dir_cache=no,no_readahead,sync_readdir"
                           : "ro,dir_cache=no,no_readahead,sync_readdir";
         command[n] = NULL;
-        return restart ? start_supervised(argv[i + 1], command, 20)
+        return restart ? start_supervised(argv[i + 1], command, 20, NULL)
                        : start_mount(argv[i + 1], command, 20);
     }
     usage();

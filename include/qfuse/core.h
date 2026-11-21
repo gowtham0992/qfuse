@@ -8,6 +8,10 @@
 #include <fuse.h>
 
 /* Internal API, separate from upstream fuse.h. */
+
+/* The most one read or write callback is given, reported to the filesystem as
+ * max_read and max_write. Larger client transfers are completed in pieces. */
+#define QF_TRANSFER_LIMIT (64 * 1024)
 struct qf_identity {
     uid_t uid;
     gid_t gid;
@@ -44,7 +48,7 @@ int qf_getattr(struct qf_request *, const char *, struct stat *, struct fuse_fil
 int qf_open(struct qf_request *, const char *, struct fuse_file_info *);
 int qf_read(struct qf_request *, const char *, char *, size_t, off_t, struct fuse_file_info *);
 int qf_readdir(struct qf_request *, const char *, void *, fuse_fill_dir_t, off_t,
-               struct fuse_file_info *);
+               struct fuse_file_info *, enum fuse_readdir_flags);
 int qf_release(struct qf_request *, const char *, struct fuse_file_info *);
 int qf_opendir(struct qf_request *, const char *, struct fuse_file_info *);
 int qf_releasedir(struct qf_request *, const char *, struct fuse_file_info *);

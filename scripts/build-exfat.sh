@@ -37,7 +37,9 @@ flags=(-std=gnu99 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Ilibexfat)
 # shellcheck disable=SC2046
 compile "${flags[@]}" $(pkg-config --cflags fuse3) libexfat/*.c fuse/main.c $(pkg-config --libs fuse3) -o "$port_root/mount.exfat-fuse"
 compile "${flags[@]}" libexfat/*.c mkfs/*.c -o "$port_root/mkexfatfs"
+compile "${flags[@]}" libexfat/*.c fsck/main.c -o "$port_root/exfatfsck"
 compile -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Wall -Wextra -Werror "$project_root/tests/test_exfat.c" -o "$port_root/test-exfat"
+compile -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Wall -Wextra -Werror "$project_root/tests/test_exfat_crash.c" -o "$port_root/test-exfat-crash"
 [[ ! -e $QFUSE_COMPILER_FAILURE_FILE ]]
 ln -sfn "$port_root" "$QFUSE_BUILD_PARENT/exfat-latest"
 printf 'Built exFAT driver: %s/mount.exfat-fuse\n' "$port_root"

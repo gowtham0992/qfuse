@@ -32,7 +32,9 @@
 #define NODE_LIMIT QFUSE_NODE_LIMIT
 #define NODE_BUCKETS 1024
 #define DIRECTORY_LIMIT (1024 * 1024)
-#define READ_LIMIT (64 * 1024)
+#define READ_LIMIT QF_TRANSFER_LIMIT
+/* One client read or write call completes at most this much. */
+#define TRANSFER_MAX ((size_t)1 << 30)
 
 struct node {
     iofunc_attr_t attr; /* Must be first: the resource-manager handle. */
@@ -41,6 +43,9 @@ struct node {
     int hidden;
     /* pins: holders that keep this node across a released state lock. */
     unsigned opens, physical_ocbs, pins;
+    /* How many of the opens belong to the memory manager, which keeps a
+     * program's image mapped while it runs and may keep it after it exits. */
+    unsigned pager_opens;
     /* Filesystem handles opened and not yet released; outlives the client's close. */
     unsigned handles;
     pthread_mutex_t operation_mutex;
@@ -58,6 +63,7 @@ struct open_file {
     struct open_handle *handle;
     struct node *node;
     int registered, queued_free;
+    int pager; /* Held by the system's memory manager for a mapped file. */
     struct open_file *next_free;
     struct qf_request opener;
     char *entries;
@@ -241,7 +247,6 @@ static struct fuse_file_info *file_info(struct open_file *f)
 }
 static iofunc_ocb_t *allocate_ocb(resmgr_context_t *ctp, iofunc_attr_t *attr)
 {
-    (void)ctp;
     if (server.physical_ocbs == OCB_LIMIT) {
         errno = EMFILE;
         return NULL;
@@ -256,6 +261,8 @@ static iofunc_ocb_t *allocate_ocb(resmgr_context_t *ctp, iofunc_attr_t *attr)
         f->opener = clone_source->opener;
         f->registered = 1;
         f->node->opens++;
+        f->pager = ctp && ctp->info.pid == SYSMGR_PID && ctp->info.nd == ND_LOCAL_NODE;
+        f->node->pager_opens += (unsigned)f->pager;
     } else {
         f->handle = calloc(1, sizeof(*f->handle));
         if (!f->handle) {
@@ -272,8 +279,11 @@ static iofunc_ocb_t *allocate_ocb(resmgr_context_t *ctp, iofunc_attr_t *attr)
 static void free_ocb_actual(iofunc_ocb_t *base)
 {
     struct open_file *f = (struct open_file *)base;
-    if (f->registered && f->node->opens)
+    if (f->registered && f->node->opens) {
         f->node->opens--;
+        if (f->pager && f->node->pager_opens)
+            f->node->pager_opens--;
+    }
     if (f->handle && --f->handle->refs == 0) {
         if (f->handle->opened) {
             if (f->handle->deferred_flush && !S_ISDIR(f->node->attr.mode))
@@ -302,6 +312,19 @@ static void free_ocb_actual(iofunc_ocb_t *base)
     server.physical_ocbs--;
     free(f->entries);
     free(f);
+}
+/* Why an ordinary unmount must be refused, if it must: EBUSY while a client
+ * has something open; ETXTBSY when all that is left is held by the memory
+ * manager for a program that was run from the mount. Called with state locked. */
+static int unmount_refusal(void)
+{
+    int mapped = 0;
+    for (struct node *n = server.nodes; n; n = n->next) {
+        if (n->opens > n->pager_opens)
+            return EBUSY;
+        mapped |= n->opens != 0;
+    }
+    return mapped ? ETXTBSY : 0;
 }
 static void free_ocb(iofunc_ocb_t *base)
 {
@@ -832,7 +855,10 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *base)
         }
         if (!f->listed) {
             struct directory_builder b = {f, n->path, 0, 0, give_stat, ctp};
-            int result = qf_readdir(&r, n->path, &b, collect, 0, &f->handle->fi);
+            /* Ask for attributes with the names only when this client can
+             * be given them, as the kernel does with READDIRPLUS. */
+            int result = qf_readdir(&r, n->path, &b, collect, 0, &f->handle->fi,
+                                    give_stat ? FUSE_READDIR_PLUS : 0);
             if (result < 0 || b.error || request_cancelled()) {
                 error = request_cancelled() ? _RESMGR_NOREPLY : result < 0 ? -result : b.error;
                 free(f->entries);
@@ -881,22 +907,53 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *base)
             error = ENOMEM;
             goto done;
         }
-        int result = qf_read(&r, n->path, buffer, count, offset, &f->handle->fi);
-        if (request_cancelled()) {
-            error = _RESMGR_NOREPLY;
-            goto done;
+        /* A callback is given at most READ_LIMIT. A larger read is completed
+         * here, piece by piece into the client's reply buffer, so the client
+         * gets what it asked for in one call, as from a native filesystem. A
+         * short piece is the end of the file. */
+        size_t wanted = _IO_READ_GET_NBYTES(msg);
+        if (wanted > TRANSFER_MAX)
+            wanted = TRANSFER_MAX;
+        int single = 1;
+        for (;;) {
+            size_t piece = wanted - length < READ_LIMIT ? wanted - length : READ_LIMIT;
+            int result = qf_read(&r, n->path, buffer, piece, offset + (off_t)length,
+                                 &f->handle->fi);
+            if (request_cancelled()) {
+                error = _RESMGR_NOREPLY;
+                goto done;
+            }
+            if (result < 0) {
+                /* An error after some data is reported as the data read. */
+                if (!length) {
+                    error = -result;
+                    goto done;
+                }
+                break;
+            }
+            int last = (size_t)result < piece || length + (size_t)result == wanted;
+            if (last && single) {
+                length = (size_t)result;
+                break;
+            }
+            single = 0;
+            if (result && resmgr_msgwrite(ctp, buffer, (size_t)result, length) == -1) {
+                error = errno;
+                goto done;
+            }
+            length += (size_t)result;
+            if (last)
+                break;
         }
-        if (result < 0) {
-            error = -result;
-            goto done;
-        }
-        length = result;
         if (offset > INT64_MAX - (off_t)length) {
             error = EOVERFLOW;
             goto done;
         }
         _IO_SET_READ_NBYTES(ctp, length);
-        resmgr_msgreply(ctp, buffer, length);
+        if (single)
+            resmgr_msgreply(ctp, buffer, length);
+        else
+            resmgr_msgreply(ctp, NULL, 0);
         if (xtype == _IO_XTYPE_NONE)
             base->offset = offset + length;
     }
@@ -998,12 +1055,18 @@ static void settle_releases(const char *path)
     uint64_t end = (uint64_t)t.tv_sec * 1000000000ULL + (uint64_t)t.tv_nsec + SETTLE_NS;
     while (!request_cancelled()) {
         state_lock();
+        /* The path itself, or for a directory anything inside it: a file
+         * hidden there until its release would make the directory non-empty. */
         int pending = 0;
-        for (struct node *n = server.nodes; n; n = n->next)
-            if (!n->retired && !n->hidden && !strcmp(n->path, path)) {
-                pending = !n->opens && n->handles;
-                break;
-            }
+        size_t stem = strlen(path);
+        for (struct node *n = server.nodes; n && !pending; n = n->next) {
+            if (n->retired || n->opens)
+                continue;
+            if (!n->hidden && !strcmp(n->path, path))
+                pending = n->handles != 0;
+            else if (!strncmp(n->path, path, stem) && n->path[stem] == '/')
+                pending = n->hidden || n->handles;
+        }
         state_unlock();
         clock_gettime(CLOCK_MONOTONIC, &t);
         if (!pending || (uint64_t)t.tv_sec * 1000000000ULL + (uint64_t)t.tv_nsec >= end)

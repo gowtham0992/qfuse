@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/neutrino.h>
@@ -188,9 +189,26 @@ int main(void)
          "hanging or false EOF");
     start();
     CHECK(command(mounted, NULL) == 37);
+    puts("PASS recovery: remounted after daemon death and executed the same binary");
+    /* The program has exited and no client has anything open. The memory
+     * manager may still hold its image; an ordinary unmount is then refused
+     * with that specific reason, not a general "busy". */
+    errno = 0;
+    if (umount("/qfuse-lifecycle", 0)) {
+        int reason = errno;
+        if (reason != ETXTBSY)
+            fprintf(stderr, "plain unmount after running a program failed with errno %d\n",
+                    reason);
+        CHECK(reason == ETXTBSY);
+        puts("PASS unmount after running a program: refused as text-busy while the memory "
+             "manager holds the image");
+    } else {
+        CHECK(waitpid(server, &status, 0) == server);
+        server = 0;
+        puts("PASS unmount after running a program: nothing was held, the mount detached");
+    }
     stop();
     CHECK(unlink(path) == 0 && rmdir(fixture) == 0);
     alarm(0);
-    puts("PASS recovery: remounted after daemon death and executed the same binary");
     return 0;
 }

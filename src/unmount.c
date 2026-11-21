@@ -5,6 +5,7 @@
 #include <sys/neutrino.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 int main(int argc, char **argv)
@@ -41,7 +42,12 @@ int main(int argc, char **argv)
         return 1;
     }
     if (umount(path, force ? _MOUNT_FORCE : 0)) {
+        int e = errno;
         perror("qfuse-unmount");
+        if (e == ETXTBSY)
+            fprintf(stderr, "qfuse-unmount: only a program that was run from this mount is still "
+                            "held, by the system's memory manager; if it is no longer running, "
+                            "use -f\n");
         return 1;
     }
     return 0;

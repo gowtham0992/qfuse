@@ -1,19 +1,24 @@
 /* SPDX-License-Identifier: MIT
- * Priority isolation on one CPU. A 1 kHz loop at priority 60 shares a single
- * CPU with a QFuse filesystem and its priority-10 clients. Its wake-up lateness
- * is recorded while the filesystem is absent, busy, stalled inside a callback,
- * and killed. QFuse serves each request at its client's priority, so the loop
- * must not be delayed by filesystem work in any of those states. An identical
- * loop at priority 10 runs beside it and is reported as a contrast: it has to
- * compete with the filesystem work.
+ * Priority isolation on one CPU. Two identical 1 kHz loops, one at priority 60
+ * and one at priority 10, share a single CPU with a QFuse filesystem whose
+ * callbacks use the processor (busy_fs.c) and with its priority-10 clients.
  *
- * This is a functional check on an emulated target. The verdict uses medians,
- * which show whether the phases differ. The 99th-percentile and maximum
- * figures are printed but not judged: on an emulator they follow the host's
- * scheduling of the virtual CPU. None of this is a hardware latency measurement.
+ * QNX runs a resource manager's work at the priority of the client that asked
+ * for it, and QFuse keeps that: the callbacks run at priority 10. So the
+ * priority-10 loop has to take turns with the filesystem and falls behind,
+ * while the priority-60 loop preempts it and must keep its timing whether the
+ * filesystem is busy, has a callback stalled, or is killed. The priority-10
+ * loop is the control: it shows the load was real and on the same CPU.
+ *
+ * The loops use high-resolution timers where the kernel grants them, so
+ * lateness is not rounded to the 1 ms tick. This is a functional check on an
+ * emulated target. Verdicts use medians; the 99th percentile and maximum are
+ * printed but not judged, because on an emulator they follow the host's
+ * scheduling of the virtual CPU. None of this is a hardware latency figure.
  */
 #include <sys/mman.h>
 #include <sys/neutrino.h>
+#include <sys/siginfo.h>
 #include <sys/stat.h>
 #include <sys/syspage.h>
 #include <sys/wait.h>
@@ -29,27 +34,25 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-#include "inflight_protocol.h"
 #define MOUNT "/qfuse-realtime"
 #define PHASES 4
 #define SAMPLES 4000
-#define CLIENTS 6
-#define FILES 16
+#define CLIENTS 4
 #define PHASE_MS 3000
-static const char *names[PHASES] = {"no filesystem activity", "filesystem busy (6 clients)",
+#define PERIOD_NS 1000000
+static const char *names[PHASES] = {"no filesystem activity", "filesystem busy (4 clients)",
                                     "one callback stalled, others busy", "filesystem killed"};
 struct shared {
     _Atomic int stop;
     _Atomic unsigned long operations;
 };
 static struct shared *shared;
-/* [0] is the priority-60 loop, [1] the priority-10 contrast loop. */
+/* [0] is the priority-60 loop, [1] the priority-10 loop. */
 static int64_t samples[2][PHASES][SAMPLES];
 static _Atomic int counts[2][PHASES];
-static _Atomic int phase = -1, loop_stop;
+static _Atomic int phase = -1, loop_stop, fine_timers = 1;
 static pid_t server, holder, clients[CLIENTS];
 static int notices[2], releases[2];
-static char root[] = "/data/qfuse-realtime.XXXXXX";
 #define CHECK(x)                                                                                   \
     do {                                                                                           \
         if (!(x)) {                                                                                \
@@ -82,14 +85,6 @@ static void cleanup(void)
         end(&clients[i]);
     end(&holder);
     end(&server);
-    char path[512];
-    for (int i = 0; i < FILES; i++) {
-        snprintf(path, sizeof(path), "%s/f%02d", root, i);
-        unlink(path);
-    }
-    snprintf(path, sizeof(path), "%s/held", root);
-    unlink(path);
-    rmdir(root);
 }
 static void timeout_test(int n)
 {
@@ -116,22 +111,37 @@ static int one_cpu(unsigned cpu)
     RMSK_SET(cpu, inherit);
     return ThreadCtl(_NTO_TCTL_RUNMASK_GET_AND_SET_INHERIT, request);
 }
+/* One 1 kHz loop, woken by a timer pulse. */
 static void *control_loop(void *which)
 {
-    int peer = which != NULL;
-    struct sched_param param = {.sched_priority = peer ? 10 : 60};
+    int peer = which != NULL, priority = peer ? 10 : 60;
+    struct sched_param param = {.sched_priority = priority};
     if (pthread_setschedparam(pthread_self(), peer ? SCHED_RR : SCHED_FIFO, &param))
         return (void *)1;
-    struct timespec next;
-    clock_gettime(CLOCK_MONOTONIC, &next);
+    int channel = ChannelCreate(0);
+    int connection = channel == -1 ? -1 : ConnectAttach(0, 0, channel, _NTO_SIDE_CHANNEL, 0);
+    struct sigevent event;
+    timer_t timer;
+    if (connection == -1)
+        return (void *)1;
+    SIGEV_PULSE_INIT(&event, connection, priority, 1, 0);
+    if (timer_create(CLOCK_MONOTONIC, &event, &timer))
+        return (void *)1;
+    /* A tolerance below the tick asks for a high-resolution timer. */
+    struct itimerspec fine = {.it_value = {0, 1}};
+    if (timer_settime(timer, TIMER_TOLERANCE, &fine, NULL))
+        atomic_store(&fine_timers, 0);
+    /* Each turn asks to run at the next millisecond boundary and records how
+     * long after it the loop actually ran. A loop that fell behind runs its
+     * overdue turns as soon as it gets the processor. */
+    struct _pulse pulse;
+    int64_t due = now() + PERIOD_NS;
     while (!atomic_load(&loop_stop)) {
-        next.tv_nsec += 1000000;
-        if (next.tv_nsec >= 1000000000) {
-            next.tv_sec++;
-            next.tv_nsec -= 1000000000;
-        }
-        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
-        int64_t late = now() - ((int64_t)next.tv_sec * 1000000000LL + next.tv_nsec);
+        struct itimerspec at = {.it_value = {due / 1000000000LL, due % 1000000000LL}};
+        if (timer_settime(timer, TIMER_ABSTIME, &at, NULL) ||
+            MsgReceivePulse(channel, &pulse, sizeof(pulse), NULL) == -1)
+            return (void *)1;
+        int64_t late = now() - due;
         int p = atomic_load(&phase);
         if (p >= 0) {
             int n = atomic_load(&counts[peer][p]);
@@ -140,21 +150,29 @@ static void *control_loop(void *which)
                 atomic_store(&counts[peer][p], n + 1);
             }
         }
+        due += PERIOD_NS;
     }
+    timer_delete(timer);
     return NULL;
 }
+/* Each client reads its own file, so their callbacks run at the same time. */
 static void client(int id)
 {
-    char path[768], bytes[4096];
-    for (unsigned i = (unsigned)id; !atomic_load(&shared->stop); i++) {
-        snprintf(path, sizeof(path), MOUNT "%s/f%02u", root, i % FILES);
-        int fd = open(path, O_RDONLY);
-        if (fd >= 0) {
-            (void)read(fd, bytes, sizeof(bytes));
-            close(fd);
+    char bytes[64], path[64];
+    snprintf(path, sizeof(path), MOUNT "/work%d", id);
+    int fd = -1;
+    while (!atomic_load(&shared->stop)) {
+        if (fd < 0)
+            fd = open(path, O_RDONLY);
+        if (fd >= 0 && pread(fd, bytes, sizeof(bytes), 0) > 0) {
             atomic_fetch_add(&shared->operations, 1);
-        } else
-            nap(1); /* A client that gets an error retries, but does not spin. */
+            continue;
+        }
+        /* A client that gets an error retries, but does not spin. */
+        if (fd >= 0)
+            close(fd);
+        fd = -1;
+        nap(1);
     }
     _exit(0);
 }
@@ -180,17 +198,6 @@ int main(void)
     CHECK(!sched_setscheduler(0, SCHED_RR, &mine));
     shared = mmap(NULL, sizeof(*shared), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
     CHECK(shared != MAP_FAILED);
-    CHECK(mkdtemp(root) && !chmod(root, 0755));
-    char path[768], block[8192];
-    memset(block, 'Q', sizeof(block));
-    for (int i = 0; i <= FILES; i++) {
-        if (i < FILES)
-            snprintf(path, sizeof(path), "%s/f%02d", root, i);
-        else
-            snprintf(path, sizeof(path), "%s/held", root);
-        int fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0644);
-        CHECK(fd >= 0 && write(fd, block, sizeof(block)) == sizeof(block) && !close(fd));
-    }
     pthread_t loop, contrast;
     CHECK(!pthread_create(&loop, NULL, control_loop, NULL));
     CHECK(!pthread_create(&contrast, NULL, control_loop, &contrast));
@@ -199,8 +206,6 @@ int main(void)
 
     CHECK(!pipe(notices) && !pipe(releases));
     CHECK(fcntl(notices[0], F_SETFL, O_NONBLOCK) != -1);
-    char held[512];
-    snprintf(held, sizeof(held), "%s/held", root);
     server = fork();
     CHECK(server >= 0);
     if (!server) {
@@ -209,18 +214,16 @@ int main(void)
         char a[32], b[32];
         snprintf(a, sizeof(a), "%d", notices[1]);
         snprintf(b, sizeof(b), "%d", releases[0]);
-        setenv("QFUSE_INFLIGHT_NOTIFY_FD", a, 1);
-        setenv("QFUSE_INFLIGHT_RELEASE_FD", b, 1);
-        setenv("QFUSE_INFLIGHT_PATH", held, 1);
-        const char *binary = getenv("QFUSE_INFLIGHT_BINARY");
-        execl(binary ? binary : "/data/qfuse/qfuse-inflight", "inflight", "-f", "-o", "ro", MOUNT,
-              NULL);
+        setenv("QFUSE_BUSY_NOTIFY_FD", a, 1);
+        setenv("QFUSE_BUSY_RESUME_FD", b, 1);
+        /* Longer than a round-robin time slice, so equal-priority threads wait. */
+        setenv("QFUSE_BUSY_WORK_US", "5000", 1);
+        execl("/data/qfuse/qfuse-busy", "busy-fs", "-f", "-o", "ro", MOUNT, NULL);
         _exit(127);
     }
-    snprintf(path, sizeof(path), MOUNT "%s", root);
     for (int i = 0; i < 200; i++) {
         struct stat st;
-        if (!stat(path, &st))
+        if (!stat(MOUNT "/work", &st))
             break;
         CHECK(i < 199);
         nap(100);
@@ -244,23 +247,31 @@ int main(void)
     if (!holder) {
         struct sched_param normal = {.sched_priority = 10};
         sched_setscheduler(0, SCHED_RR, &normal);
-        snprintf(path, sizeof(path), MOUNT "%s", held);
-        int fd = open(path, O_RDONLY);
+        char byte[64];
+        int fd = open(MOUNT "/stall", O_RDONLY);
         if (fd >= 0)
-            (void)pread(fd, block, 4096, QF_INFLIGHT_CHUNK);
+            (void)pread(fd, byte, sizeof(byte), 0);
         _exit(0);
     }
-    struct qf_inflight_event event;
+    char entered_byte;
     int entered = 0;
     for (int i = 0; i < 5000 && !entered; i++) {
-        entered = read(notices[0], &event, sizeof(event)) == (ssize_t)sizeof(event);
+        entered = read(notices[0], &entered_byte, 1) == 1;
         if (!entered)
             nap(2);
     }
-    CHECK(entered && event.caller == holder);
+    CHECK(entered);
     before = atomic_load(&shared->operations);
     measure(2);
     unsigned long stalled = atomic_load(&shared->operations) - before;
+
+    /* The priorities the filesystem's work actually ran at. */
+    char seen[64] = {0};
+    int low = -1, high = -1;
+    unsigned long callbacks = 0;
+    int fd = open(MOUNT "/seen", O_RDONLY);
+    CHECK(fd >= 0 && read(fd, seen, sizeof(seen) - 1) > 0 && !close(fd));
+    CHECK(sscanf(seen, "%d %d %lu", &low, &high, &callbacks) == 3);
 
     CHECK(!kill(server, SIGKILL));
     waitpid(server, NULL, 0);
@@ -269,15 +280,18 @@ int main(void)
 
     atomic_store(&shared->stop, 1);
     atomic_store(&loop_stop, 1);
-    pthread_join(loop, NULL);
-    pthread_join(contrast, NULL);
+    void *loop_result, *contrast_result;
+    pthread_join(loop, &loop_result);
+    pthread_join(contrast, &contrast_result);
+    CHECK(!loop_result && !contrast_result);
     for (int i = 0; i < CLIENTS; i++)
         end(&clients[i]);
     end(&holder);
 
     int64_t median[2][PHASES];
-    printf("INFO two 1 kHz loops on CPU 0, sharing it with the filesystem and its priority-10 "
-           "clients; lateness in microseconds\n");
+    printf("INFO two 1 kHz loops on CPU 0, sharing it with a filesystem whose callbacks use the "
+           "processor and with its priority-10 clients; %s timers; lateness in microseconds\n",
+           atomic_load(&fine_timers) ? "high-resolution" : "1 ms tick");
     printf("INFO %-34s %9s %9s %9s | %9s\n", "", "prio 60", "prio 60", "prio 60", "prio 10");
     printf("INFO %-34s %9s %9s %9s | %9s\n", "phase", "median", "99th", "max", "median");
     int complete = 1;
@@ -302,22 +316,30 @@ int main(void)
                (long long)(p99 / 1000), (long long)(worst / 1000),
                (long long)(median[1][p] / 1000));
     }
-    printf("INFO filesystem operations completed by the clients: %lu while busy, %lu while one "
-           "callback was stalled\n",
-           busy, stalled);
+    printf("INFO turns completed by the priority-60 loop in each %d ms phase: %d, %d, %d, %d\n",
+           PHASE_MS, atomic_load(&counts[0][0]), atomic_load(&counts[0][1]),
+           atomic_load(&counts[0][2]), atomic_load(&counts[0][3]));
+    printf("INFO filesystem reads completed: %lu while busy, %lu while one callback was stalled; "
+           "%lu callbacks ran at priority %d to %d\n",
+           busy, stalled, callbacks, low, high);
+    int inherited = callbacks > 100 && low == 10 && high == 10;
+    printf("%s the filesystem's callbacks ran at their clients' priority\n",
+           inherited ? "PASS" : "FAIL");
+    /* The control: with the filesystem busy, the priority-10 loop is at least
+     * a millisecond later than when the system was quiet. */
+    int loaded = busy > 100 && stalled > 100 && median[1][1] >= median[1][0] + 1000000 &&
+                 median[1][2] >= median[1][0] + 1000000;
+    printf("%s the load is real: the priority-10 loop on the same CPU falls behind while the "
+           "filesystem is busy\n",
+           loaded ? "PASS" : "FAIL");
     /* The priority-60 loop: no lost wake-ups, and a median within half a
      * millisecond of its quiet value in every filesystem state. */
     int steady = complete;
     for (int p = 1; p < PHASES; p++)
         steady = steady && median[0][p] <= median[0][0] + 500000;
-    /* The contrast loop competes with the filesystem work. How much it is
-     * delayed depends on how CPU-bound that work is, so it is reported only. */
-    int worked = busy > 100 && stalled > 100;
-    printf("%s the filesystem did real work at priority 10 on the loops' CPU\n",
-           worked ? "PASS" : "FAIL");
-    printf("%s the priority-60 loop keeps its typical timing while the filesystem is busy, "
-           "stalled and killed\n",
+    printf("%s the priority-60 loop keeps its timing while the filesystem is busy, stalled and "
+           "killed\n",
            steady ? "PASS" : "FAIL");
     alarm(0);
-    return steady && worked ? 0 : 1;
+    return inherited && loaded && steady ? 0 : 1;
 }

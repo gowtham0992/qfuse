@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 #include <qfuse/core.h>
+#include <sys/stat.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdint.h>
 #include <string.h>
@@ -35,7 +37,18 @@ int qf_session_start_owned(struct qf_session *s, const struct fuse_operations *o
     s->lifecycle_context = context_for(who, data);
     s->lifecycle_context.fuse = owner;
     if (s->ops.init) {
-        struct fuse_conn_info conn = {0}; /* No kernel capabilities advertised. */
+        /* There is no kernel connection on QNX. Report the protocol revision
+         * this libfuse release speaks, the transfer sizes callbacks really
+         * receive, and only the one capability the backend provides. */
+        struct fuse_conn_info conn = {0};
+        conn.proto_major = 7;
+        conn.proto_minor = 38;
+        conn.max_write = QF_TRANSFER_LIMIT;
+        conn.max_read = QF_TRANSFER_LIMIT;
+        conn.max_readahead = QF_TRANSFER_LIMIT;
+        conn.capable = FUSE_CAP_READDIRPLUS;
+        conn.want = FUSE_CAP_READDIRPLUS;
+        conn.time_gran = 1;
         struct fuse_context *saved = current_context;
         current_context = &s->lifecycle_context;
         s->private_data = s->ops.init(&conn, &s->config);
@@ -165,7 +178,7 @@ int qf_read(struct qf_request *r, const char *path, char *buf, size_t size, off_
 }
 
 int qf_readdir(struct qf_request *r, const char *path, void *buf, fuse_fill_dir_t filler,
-               off_t offset, struct fuse_file_info *fi)
+               off_t offset, struct fuse_file_info *fi, enum fuse_readdir_flags flags)
 {
     int error = validate(r, path);
     if (error)
@@ -174,7 +187,7 @@ int qf_readdir(struct qf_request *r, const char *path, void *buf, fuse_fill_dir_
         return -EINVAL;
     if (!r->session->ops.readdir)
         return -ENOSYS;
-    CALL(r, r->session->ops.readdir(path, buf, filler, offset, fi, 0));
+    CALL(r, r->session->ops.readdir(path, buf, filler, offset, fi, flags));
 }
 
 int qf_release(struct qf_request *r, const char *path, struct fuse_file_info *fi)
@@ -220,9 +233,22 @@ int qf_create(struct qf_request *r, const char *p, mode_t mode, struct fuse_file
         return e;
     if (!fi)
         return -EINVAL;
-    if (!r->session->ops.create)
+    if (r->session->ops.create)
+        CALL(r, r->session->ops.create(p, mode, fi));
+    /* A filesystem without create is given mknod and then open, which is what
+     * the Linux kernel falls back to. The open is of a file that now exists. */
+    if (!r->session->ops.mknod)
         return -ENOSYS;
-    CALL(r, r->session->ops.create(p, mode, fi));
+    int made;
+    INVOKE(r, r->session->ops.mknod(p, S_IFREG | mode, 0), made);
+    if (made < 0 || !r->session->ops.open)
+        return made;
+    int asked = fi->flags;
+    fi->flags &= ~(O_CREAT | O_EXCL);
+    int opened;
+    INVOKE(r, r->session->ops.open(p, fi), opened);
+    fi->flags = asked;
+    return opened;
 }
 int qf_write(struct qf_request *r, const char *p, const char *buf, size_t size, off_t off,
              struct fuse_file_info *fi)

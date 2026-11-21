@@ -1,9 +1,11 @@
 Current source rebuilt using the real QNX 8 SDK recurse.mk/common.mk/qtargets.mk recipe.
-Author-run, 2026-11-21 UTC, from the public source archive of revision 97b32ba (the revision
+Author-run, 2026-11-21 UTC, from the public source archive of revision 9bf2619 (the revision
 the recipe pins, whose core is recorded in core-builds.json), unpacked on the Linux filesystem
 of the same author-owned SDK host; not independent adoption.
 Command: make -C integration/qnx-ports/qfuse QNX_PROJECT_ROOT=<unpacked source>
 INSTALL_ROOT_nto=<private stage> install verify (both CPUs).
+The first attempt stopped when the SDK's x86 compiler crashed (signal 11) under this host's
+processor emulation, which happens at random here; the unchanged second attempt is below.
 
 PASS installed package: unchanged upstream hello and passthrough link using installed fuse3 and opt-in qfuse-dirent metadata.
 PASS native recipe target tools: aarch64le

@@ -207,6 +207,31 @@ int main(void)
         server = 0;
         puts("PASS unmount after running a program: nothing was held, the mount detached");
     }
+    /* A client's open file must make the refusal a general "busy", while the
+     * memory manager holds a program image and after it has let go of it. */
+    if (!server) {
+        start();
+        CHECK(command(mounted, NULL) == 37);
+    }
+    int held = open(mounted, O_RDONLY);
+    CHECK(held >= 0);
+    int wrong = 0;
+    for (int i = 0; i < 25 && !wrong; i++) {
+        errno = 0;
+        if (!umount("/qfuse-lifecycle", 0))
+            wrong = -1;
+        else if (errno != EBUSY)
+            wrong = errno;
+        struct timespec pause = {0, 200000000};
+        nanosleep(&pause, NULL);
+    }
+    close(held);
+    if (wrong)
+        fprintf(stderr, "plain unmount with a client's file open gave %d instead of EBUSY\n",
+                wrong);
+    CHECK(!wrong);
+    puts("PASS unmount with a client's file open: refused as busy for five seconds after a "
+         "program was run from the mount");
     stop();
     CHECK(unlink(path) == 0 && rmdir(fixture) == 0);
     alarm(0);

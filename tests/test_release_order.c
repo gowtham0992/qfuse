@@ -5,6 +5,7 @@
  * release callback runs, so close-then-unlink is the sequence that tests it.
  * The fixture filesystem counts violations and can make release slow.
  */
+#include <sys/neutrino.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <dirent.h>
@@ -50,6 +51,10 @@ static void stop(void)
         waitpid(server, NULL, 0);
         server = 0;
     }
+}
+static void nothing(int n)
+{
+    (void)n;
 }
 static void timeout(int n)
 {
@@ -122,6 +127,7 @@ int main(void)
     /* Every release takes 20 ms: an unlink sent right after close always
      * arrives while the filesystem still holds the handle. */
     start("20");
+    uint64_t pairs_began = now();
     pid_t clients[3];
     for (int c = 0; c < 3; c++) {
         clients[c] = fork();
@@ -143,6 +149,7 @@ int main(void)
         CHECK(waitpid(clients[c], &status, 0) == clients[c]);
         clean &= WIFEXITED(status) && WEXITSTATUS(status) == 0;
     }
+    uint64_t pairs_took = (now() - pairs_began) / 1000000;
     int empty = settles_empty(3000);
     unsigned seen = violations(), before = seen;
     if (seen)
@@ -150,6 +157,8 @@ int main(void)
                 seen);
     verdict(clean && empty && !seen,
             "close then unlink: the filesystem is never asked to remove a file it still holds");
+    printf("INFO 60 close-then-unlink pairs by three clients took %llu ms with 20 ms releases\n",
+           (unsigned long long)pairs_took);
 
     int a = make(MOUNT "/a"), b = make(MOUNT "/b");
     CHECK(a >= 0 && b >= 0 && !close(a) && !close(b));
@@ -190,6 +199,37 @@ int main(void)
                              "follows the release");
     printf("INFO unlink returned after %llu ms with its file's release queued behind a 400 ms one\n",
            (unsigned long long)(took / 1000000));
+
+    /* The wait for a release is the client's wait: a client interrupted by a
+     * signal after 20 ms is let go then, not when the wait would have ended.
+     * (A kernel timeout would not do here: unlink() resolves the path with
+     * the path manager first, and a timeout covers one kernel call only.) */
+    int third = make(MOUNT "/third");
+    CHECK(third >= 0 && !close(third));
+    struct sigaction wake = {0};
+    wake.sa_handler = nothing;
+    CHECK(!sigaction(SIGUSR1, &wake, NULL));
+    timer_t alarm_clock;
+    struct sigevent event;
+    SIGEV_SIGNAL_INIT(&event, SIGUSR1);
+    CHECK(!timer_create(CLOCK_MONOTONIC, &event, &alarm_clock));
+    struct itimerspec after = {.it_value = {0, 20000000}};
+    began = now();
+    CHECK(!timer_settime(alarm_clock, 0, &after, NULL));
+    errno = 0;
+    int gave_up = unlink(MOUNT "/third") == -1 && errno == EINTR;
+    int unlink_errno = errno;
+    took = now() - began;
+    timer_delete(alarm_clock);
+    printf("INFO an unlink interrupted after 20 ms returned after %llu ms with errno %d while "
+           "its file's 400 ms release was running\n",
+           (unsigned long long)(took / 1000000), unlink_errno);
+    verdict(gave_up && took < 70000000ULL,
+            "interruption: a client waiting for a release is let go when it is interrupted");
+    /* The file is still there or already removed; either way it must settle. */
+    if (unlink(MOUNT "/third") && errno != ENOENT)
+        CHECK(!"cleanup of the third file");
+    CHECK(settles_empty(5000) && !violations());
     alarm(0);
     return failures ? 1 : 0;
 }

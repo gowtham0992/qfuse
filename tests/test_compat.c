@@ -4,10 +4,14 @@
  * one client read or write call is completed in full however large; init is
  * told real transfer sizes; readdir is asked for attributes when the client
  * wants them; a filesystem with mknod and open but no create can create files;
- * a direct_io file that reports size 0 is still read; and a directory can be
- * removed right after the file in it was closed and unlinked.
+ * a direct_io file that reports size 0 is still read; a directory can be
+ * removed right after the file in it was closed and unlinked; creation flags
+ * never reach open; rewinddir shows new files; a short reply buffer is
+ * respected; hidden names are unpredictable; and what init chose is honoured.
  * Every check runs and reports, so a run on an older library shows which fail.
  */
+#include <sys/iomsg.h>
+#include <sys/neutrino.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <dirent.h>
@@ -56,7 +60,7 @@ static void timeout(int n)
         kill(server, SIGKILL);
     _exit(124);
 }
-static void start(const char *release_ms, int with_create)
+static void start(const char *release_ms, int with_create, int small_transfers)
 {
     server = fork();
     CHECK(server >= 0);
@@ -64,6 +68,8 @@ static void start(const char *release_ms, int with_create)
         setenv("QFUSE_COMPAT_RELEASE_MS", release_ms, 1);
         if (with_create)
             setenv("QFUSE_COMPAT_CREATE", "1", 1);
+        if (small_transfers)
+            setenv("QFUSE_COMPAT_INIT", "1", 1);
         int quiet = open("/dev/null", O_WRONLY);
         dup2(quiet, STDERR_FILENO);
         execl("/data/qfuse/qfuse-compat", "compat-fs", "-f", MOUNT, NULL);
@@ -77,25 +83,36 @@ static void start(const char *release_ms, int with_create)
     }
     CHECK(!"fixture filesystem did not start");
 }
-/* One named number from the fixture's record. */
-static long reported(const char *name)
+/* One named value from the fixture's record, as text up to the line end. */
+static const char *reported_text(const char *name)
 {
-    char text[600] = {0};
+    static char text[1200], value[240];
+    memset(text, 0, sizeof(text));
     int fd = open(MOUNT "/report", O_RDONLY);
     CHECK(fd >= 0 && read(fd, text, sizeof(text) - 1) > 0 && !close(fd));
     char key[64];
-    snprintf(key, sizeof(key), "%s=", name);
+    snprintf(key, sizeof(key), "\n%s=", name);
     char *at = strstr(text, key);
-    CHECK(at);
-    return strtol(at + strlen(key), NULL, 10);
+    /* A record from an older fixture has fewer lines. */
+    if (!at && !strncmp(text, key + 1, strlen(key + 1)))
+        at = text - 1;
+    if (!at)
+        return "";
+    snprintf(value, sizeof(value), "%.*s", (int)strcspn(at + strlen(key), "\n"),
+             at + strlen(key));
+    return value;
+}
+static long reported(const char *name)
+{
+    return strtol(reported_text(name), NULL, 10);
 }
 int main(void)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGALRM, timeout);
-    alarm(120);
+    alarm(180);
     atexit(stop);
-    start("0", 0);
+    start("0", 0, 0);
 
     long major = reported("proto_major"), max_write = reported("max_write"),
          max_read = reported("max_read");
@@ -114,8 +131,40 @@ int main(void)
     verdict(created && exclusive && reported("mknods") == 1 &&
                 reported("create_flags_at_open") == 0,
             "create: a filesystem with mknod and open but no create can create files");
-    if (created)
-        CHECK(!close(fd));
+    if (created) {
+        CHECK(write(fd, "abc", 3) == 3 && !close(fd));
+        /* Opening the file again with creation and truncation flags: the
+         * filesystem's open sees none of them, and is asked to truncate. */
+        long before = reported("truncates");
+        fd = open(MOUNT "/made", O_CREAT | O_TRUNC | O_WRONLY, 0644);
+        struct stat cut;
+        int emptied = fd >= 0 && !fstat(fd, &cut) && cut.st_size == 0;
+        if (fd >= 0)
+            close(fd);
+        verdict(emptied && reported("create_flags_at_open") == 0 &&
+                    reported("truncates") == before + 1,
+                "open flags: O_CREAT, O_EXCL and O_TRUNC never reach the filesystem's open; "
+                "truncation is a separate callback");
+        /* rewinddir() shows a file created after the first listing. */
+        DIR *again_dir = opendir(MOUNT);
+        CHECK(again_dir);
+        struct dirent *item;
+        int early = 0, late = 0;
+        while ((item = readdir(again_dir)))
+            early |= !strcmp(item->d_name, "later");
+        fd = open(MOUNT "/later", O_CREAT | O_EXCL | O_WRONLY, 0644);
+        CHECK(fd >= 0 && !close(fd));
+        rewinddir(again_dir);
+        while ((item = readdir(again_dir)))
+            late |= !strcmp(item->d_name, "later");
+        closedir(again_dir);
+        verdict(!early && late, "rewinddir: a rewound directory shows a file created since it "
+                                "was first read");
+    } else {
+        puts("FAIL open flags: not run, no file could be created");
+        puts("FAIL rewinddir: not run, no file could be created");
+        failures += 2;
+    }
 
     DIR *d = opendir(MOUNT);
     CHECK(d);
@@ -147,7 +196,7 @@ int main(void)
 
     /* The remaining checks are not about the mknod fallback, so the fixture
      * offers create and they also run against a library without the fallback. */
-    start("0", 1);
+    start("0", 1, 0);
     fd = open(MOUNT "/big", O_CREAT | O_EXCL | O_RDWR, 0644);
     CHECK(fd >= 0);
     static char out[BIG], in[BIG];
@@ -173,7 +222,38 @@ int main(void)
                 piece_r <= max_read,
             "large transfers: one read or write call is completed in full, in callbacks no "
             "larger than the filesystem was told");
+    /* A client whose reply buffer is smaller than the count in its message
+     * gets what fits, and the file position moves by that much only. */
+    CHECK(lseek(fd, 0, SEEK_SET) == 0);
+    io_read_t request;
+    memset(&request, 0, sizeof(request));
+    request.i.type = _IO_READ;
+    request.i.combine_len = sizeof(request.i);
+    request.i.nbytes = 131072;
+    request.i.xtype = _IO_XTYPE_NONE;
+    static char small[4096];
+    long fitted = MsgSend(fd, &request.i, sizeof(request.i), small, sizeof(small));
+    off_t moved = lseek(fd, 0, SEEK_CUR);
+    printf("INFO a read asking for 131072 bytes into a 4096-byte reply buffer returned %ld and "
+           "moved the position to %lld\n",
+           fitted, (long long)moved);
+    verdict(fitted == (long)sizeof(small) && moved == (off_t)sizeof(small) &&
+                !memcmp(small, out, sizeof(small)),
+            "short reply buffer: the client is told what fitted, not what it asked for");
     CHECK(!ftruncate(fd, BIG) && !close(fd));
+    /* A file removed while open is renamed to a hidden name. That name has a
+     * random part, so another client cannot occupy it in advance. */
+    int held_fd = open(MOUNT "/held", O_CREAT | O_EXCL | O_RDWR, 0644);
+    CHECK(held_fd >= 0 && !unlink(MOUNT "/held"));
+    char hidden[240], token[64] = "";
+    unsigned sequence = 0;
+    snprintf(hidden, sizeof(hidden), "%s", reported_text("renamed_to"));
+    int random_part = sscanf(hidden, "/.qfuse-hidden.%63[0-9a-f].%u", token, &sequence) == 2 &&
+                      strlen(token) == 16;
+    printf("INFO a file unlinked while open was renamed to %s\n", hidden);
+    verdict(random_part, "hidden names: the name of a file removed while open cannot be "
+                         "predicted from the process id");
+    CHECK(!close(held_fd));
     fd = open(MOUNT "/big", O_WRONLY | O_APPEND);
     CHECK(fd >= 0);
     ssize_t appended = write(fd, out, 100000);
@@ -183,10 +263,35 @@ int main(void)
     CHECK(!unlink(MOUNT "/big"));
     stop();
 
+    /* A filesystem whose init lowers the transfer sizes and declines
+     * attributes with readdir. */
+    start("0", 1, 1);
+    fd = open(MOUNT "/sized", O_CREAT | O_EXCL | O_RDWR, 0644);
+    CHECK(fd >= 0);
+    ssize_t sized = write(fd, out, 100000);
+    ssize_t sized_back = pread(fd, in, 100000, 0);
+    CHECK(!close(fd));
+    DIR *plain = opendir(MOUNT);
+    CHECK(plain);
+    int plain_flags = dircntl(plain, D_GETFLAG);
+    CHECK(plain_flags >= 0 && !dircntl(plain, D_SETFLAG, plain_flags | D_FLAG_STAT));
+    while (readdir(plain)) {
+    }
+    closedir(plain);
+    long small_w = reported("largest_write"), small_r = reported("largest_read");
+    printf("INFO after init asked for 16384: largest write callback %ld, largest read callback "
+           "%ld, readdir asked for attributes %ld time(s)\n",
+           small_w, small_r, reported("readdir_plus_asked"));
+    verdict(sized == 100000 && sized_back == 100000 && !memcmp(in, out, 100000) &&
+                small_w == 16384 && small_r == 16384 && reported("readdir_plus_asked") == 0,
+            "init choices: a filesystem that lowers max_write and max_read and declines "
+            "readdir-plus gets what it asked for");
+    stop();
+
     /* Releases run one at a time and each takes 150 ms here. The file in the
      * directory is closed second, so its release is still queued when the
      * unlink gives up waiting and hides it, and when the rmdir arrives. */
-    start("150", 1);
+    start("150", 1, 0);
     CHECK(!mkdir(MOUNT "/dir", 0755));
     int other = open(MOUNT "/other", O_CREAT | O_EXCL | O_WRONLY, 0644);
     fd = open(MOUNT "/dir/file", O_CREAT | O_EXCL | O_WRONLY, 0644);

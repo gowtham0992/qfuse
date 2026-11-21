@@ -153,7 +153,8 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, iofunc_ocb_t *base)
     size_t written = 0;
     int result;
     for (;;) {
-        size_t piece = count - written < READ_LIMIT ? count - written : READ_LIMIT;
+        size_t limit = server.session.max_write;
+        size_t piece = count - written < limit ? count - written : limit;
         if (resmgr_msgget(ctp, data, piece, header + written) != (ssize_t)piece) {
             result = -EINVAL;
             break;
@@ -197,7 +198,9 @@ static int io_chmod(resmgr_context_t *ctp, io_chmod_t *msg, iofunc_ocb_t *base)
     struct open_file *f = (struct open_file *)base;
     struct node *n = (struct node *)base->attr;
     int result =
-        qf_chmod(&r, n->path, msg->i.mode, file_info(f));
+        /* The mode iofunc_chmod() granted this client, not the one it asked
+         * for: an owner outside the file's group does not get S_ISGID. */
+        qf_chmod(&r, n->path, copy.mode & 07777, file_info(f));
     if (result < 0)
         e = -result;
     else
@@ -480,8 +483,8 @@ static int hide_open(struct qf_request *r, const char *path, struct hidden_chang
     int status = -EEXIST;
     for (unsigned attempt = 0; attempt < 1000; attempt++) {
         memcpy(newpath, path, parent);
-        int n = snprintf(newpath + parent, 4097 - parent, ".qfuse-hidden.%ld.%u", (long)getpid(),
-                         ++server.hidden_sequence);
+        int n = snprintf(newpath + parent, 4097 - parent, ".qfuse-hidden.%016llx.%u",
+                         server.hidden_token, ++server.hidden_sequence);
         if (n < 0 || (size_t)n >= 4097 - parent) {
             free(newpath);
             return ENAMETOOLONG;

@@ -34,6 +34,8 @@ int qf_session_start_owned(struct qf_session *s, const struct fuse_operations *o
     memset(s, 0, sizeof(*s));
     memcpy(&s->ops, ops, size);
     s->private_data = data;
+    s->max_read = s->max_write = QF_TRANSFER_LIMIT;
+    s->readdir_plus = 1;
     s->lifecycle_context = context_for(who, data);
     s->lifecycle_context.fuse = owner;
     if (s->ops.init) {
@@ -53,6 +55,13 @@ int qf_session_start_owned(struct qf_session *s, const struct fuse_operations *o
         current_context = &s->lifecycle_context;
         s->private_data = s->ops.init(&conn, &s->config);
         current_context = saved;
+        /* A filesystem may lower the transfer sizes and decline capabilities.
+         * It cannot raise them, and a callback is never given less than a page. */
+        if (conn.max_write >= 4096 && conn.max_write < QF_TRANSFER_LIMIT)
+            s->max_write = conn.max_write;
+        if (conn.max_read >= 4096 && conn.max_read < QF_TRANSFER_LIMIT)
+            s->max_read = conn.max_read;
+        s->readdir_plus = (conn.want & FUSE_CAP_READDIRPLUS) != 0;
     }
     s->lifecycle_context.private_data = s->private_data;
     s->ready = 1;
@@ -244,7 +253,7 @@ int qf_create(struct qf_request *r, const char *p, mode_t mode, struct fuse_file
     if (made < 0 || !r->session->ops.open)
         return made;
     int asked = fi->flags;
-    fi->flags &= ~(O_CREAT | O_EXCL);
+    fi->flags &= ~(O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC);
     int opened;
     INVOKE(r, r->session->ops.open(p, fi), opened);
     fi->flags = asked;

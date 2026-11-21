@@ -150,6 +150,20 @@ static int recovered(pid_t previous, uint64_t limit_ns, uint64_t *took)
     }
     return 0;
 }
+/* Waits until `status` reports this many restarts: the supervisor has then
+ * finished starting the new instance and is waiting on it again. */
+static int restart_reported(unsigned count)
+{
+    char text[1024], want[64];
+    const char *query[] = {MOUNTER, "status", mount, NULL};
+    snprintf(want, sizeof(want), "restarted %u time(s)", count);
+    for (int i = 0; i < 100; i++) {
+        if (run(query, text, sizeof(text)) == 0 && strstr(text, want))
+            return 1;
+        nap(50);
+    }
+    return 0;
+}
 static int stays_down(void)
 {
     for (int i = 0; i < 30; i++) {
@@ -188,7 +202,7 @@ int main(void)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGALRM, timeout_test);
-    alarm(180);
+    alarm(300);
     CHECK(mkdtemp(root));
     atexit(cleanup);
     snprintf(state, sizeof(state), "%s/run", root);
@@ -262,6 +276,88 @@ int main(void)
     int cleared = refused && stop(0) == 0 && start(0) == 0 && serving() && stop(0) == 0;
     verdict(refused && explained && cleared,
             "a check that fails keeps the filesystem down, status says why, and stop clears it");
+
+    /* A stop while the check is still running ends the check and leaves no
+     * state behind. */
+    char check_pid[600];
+    snprintf(check_pid, sizeof(check_pid), "%s/check-pid", root);
+    snprintf(command, sizeof(command), "echo $$ > %s; sleep 30", check_pid);
+    int slow = start_checked(command) == 0 && serving();
+    guarded = slow ? served_by() : 0;
+    slow = slow && guarded > 0 && !kill(guarded, SIGKILL);
+    long checker = 0;
+    for (int i = 0; slow && !checker && i < 100; i++) {
+        FILE *f = fopen(check_pid, "r");
+        if (!f || fscanf(f, "%ld", &checker) != 1)
+            checker = 0;
+        if (f)
+            fclose(f);
+        if (!checker)
+            nap(50);
+    }
+    uint64_t stop_began = now();
+    int ended = slow && checker > 1 && stop(0) == 0;
+    uint64_t stop_took = (now() - stop_began) / 1000000;
+    int check_gone = 0;
+    for (int i = 0; ended && !check_gone && i < 40; i++) {
+        check_gone = kill((pid_t)checker, 0) == -1 && errno == ESRCH;
+        if (!check_gone)
+            nap(50);
+    }
+    quiet = 1;
+    int forgotten = ended && run(query, status, sizeof(status)) != 0 &&
+                    strstr(status, "no valid managed mount") != NULL;
+    quiet = 0;
+    unlink(check_pid);
+    if (slow && !(ended && check_gone && forgotten))
+        fprintf(stderr, "stop=%d after %llu ms, check gone=%d, status says: %s\n", ended,
+                (unsigned long long)stop_took, check_gone, status);
+    int usable = ended && start(0) == 0 && serving() && stop(0) == 0;
+    verdict(slow && ended && check_gone && forgotten && usable,
+            "a stop during a running check ends the check and leaves no state behind");
+
+    /* Six abnormal exits within a minute: the supervisor gives up and says so. */
+    int looping = start(1) == 0 && serving();
+    for (int i = 0; looping && i < 6; i++) {
+        pid_t victim = served_by();
+        looping = victim > 0 && !kill(victim, SIGKILL);
+        if (looping && i < 5)
+            looping = recovered(victim, 10000000000ULL, &took) && restart_reported((unsigned)i + 1);
+        if (!looping)
+            fprintf(stderr, "kill %d of 6 was not followed by a restart (pid %ld)\n", i + 1,
+                    (long)victim);
+    }
+    int down = looping && stays_down();
+    if (looping && !down)
+        fprintf(stderr, "the filesystem was served again after the sixth kill\n");
+    looping = down;
+    code = looping ? run(query, status, sizeof(status)) : -1;
+    int said = code == 3 && strstr(status, "more than five times") != NULL;
+    if (looping && !said)
+        fprintf(stderr, "status exit %d says: %s\n", code, status);
+    cleared = looping && stop(0) == 0 && start(0) == 0 && serving() && stop(0) == 0;
+    verdict(looping && said && cleared,
+            "a filesystem that keeps dying is left down after five restarts, and status says so");
+
+    /* A restart attempt that itself fails: the filesystem starts once and
+     * refuses to start a second time. The mount is left down with the reason. */
+    char started[600], script[2000];
+    snprintf(started, sizeof(started), "%s/started-once", root);
+    snprintf(script, sizeof(script),
+             "if test -e %s; then exit 1; fi; : > %s; exec " HELLO " -f %s", started, started, mount);
+    const char *fragile[] = {MOUNTER, "start", "--restart", mount, "--",
+                             "/bin/sh", "-c",    script,      NULL};
+    int single = run(fragile, NULL, 0) == 0 && serving();
+    guarded = single ? served_by() : 0;
+    single = single && guarded > 0 && !kill(guarded, SIGKILL) && stays_down();
+    code = single ? run(query, status, sizeof(status)) : -1;
+    said = code == 3 && strstr(status, "could not be started again") != NULL;
+    if (single && !said)
+        fprintf(stderr, "status exit %d says: %s\n", code, status);
+    unlink(started);
+    cleared = single && stop(0) == 0 && start(0) == 0 && serving() && stop(0) == 0;
+    verdict(single && said && cleared,
+            "a restart attempt that fails leaves the mount down, and status says so");
     alarm(0);
     return failures ? 1 : 0;
 }

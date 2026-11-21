@@ -21,6 +21,7 @@ case "$mode" in
   bash scripts/target-exec.sh '/data/qfuse/test-cancel-open && /data/qfuse/test-launcher-stale'
   bash scripts/target-exec.sh '/data/qfuse/test-release-order'
   bash scripts/target-exec.sh '/data/qfuse/test-compat'
+  bash scripts/target-exec.sh '/data/qfuse/test-modes'
   bash scripts/target-exec.sh '/data/qfuse/test-restart'
   bash scripts/target-exec.sh '/data/qfuse/test-priority'
   bash scripts/target-exec.sh '/data/qfuse/test-lifecycle'

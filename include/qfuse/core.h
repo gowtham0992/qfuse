@@ -25,6 +25,10 @@ struct qf_session {
     struct fuse_context lifecycle_context;
     void *private_data;
     int ready;
+    /* What init left in fuse_conn_info: the largest read and write callback
+     * the filesystem accepts, and whether it wants attributes with readdir. */
+    unsigned max_read, max_write;
+    int readdir_plus;
     /* Backend-only scheduling hooks; never part of upstream fuse.h ABI. */
     int (*callback_pause)(unsigned *);
     void (*callback_resume)(unsigned);

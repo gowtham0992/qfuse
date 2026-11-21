@@ -10,6 +10,7 @@ check: fetch-libfuse
 	python3 -m unittest discover -s tests -p 'test_compiler_wrapper.py'
 	python3 -m unittest discover -s tests -p 'test_native_make.py'
 	python3 -m unittest discover -s tests -p 'test_doctor.py'
+	python3 -m unittest discover -s tests -p 'test_port_audit.py'
 fuse3: fetch-libfuse
 	bash scripts/build-linux.sh --mount
 sshfs: fetch

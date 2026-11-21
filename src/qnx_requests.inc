@@ -138,6 +138,30 @@ static void request_handle(struct open_handle *handle)
         atomic_store(&handle->interrupted, 1);
     pthread_mutex_unlock(&pending_mutex);
 }
+/* Unlink, rename and rmdir wait here for a release that is on its way. The
+ * condition uses the monotonic clock; see settle_start(). */
+static pthread_mutex_t settle_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t settle_changed;
+static uint64_t settle_epoch;
+static int settle_start(void)
+{
+    pthread_condattr_t attr;
+    int e = pthread_condattr_init(&attr);
+    if (e)
+        return e;
+    e = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    if (!e)
+        e = pthread_cond_init(&settle_changed, &attr);
+    pthread_condattr_destroy(&attr);
+    return e;
+}
+static void settle_notify(void)
+{
+    pthread_mutex_lock(&settle_mutex);
+    settle_epoch++;
+    pthread_cond_broadcast(&settle_changed);
+    pthread_mutex_unlock(&settle_mutex);
+}
 static void namespace_changed(void)
 {
     pthread_mutex_lock(&release_mutex);
@@ -155,6 +179,7 @@ static void cancel_waiter(struct pending_request *r)
         pthread_cond_broadcast(&payload_ready);
         qf_gate_notify(&namespace_gate);
         namespace_changed();
+        settle_notify();
         /* -1 asks the kernel to select EINTR or ETIMEDOUT for this unblock. */
         MsgError(r->rcvid, -1);
     }

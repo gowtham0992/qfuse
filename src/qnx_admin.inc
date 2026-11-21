@@ -140,6 +140,21 @@ static int admin_start(void)
         }
         position += n;
     }
+    /* A second, unrelated value makes the names of hidden files unpredictable. */
+    unsigned char token[sizeof(server.hidden_token)];
+    position = 0;
+    while (position < sizeof(token)) {
+        ssize_t n = read(random, token + position, sizeof(token) - position);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0) {
+            int error = errno ? errno : EIO;
+            close(random);
+            return -error;
+        }
+        position += n;
+    }
+    memcpy(&server.hidden_token, token, sizeof(token));
     close(random);
     /* No UNBLOCK flag: these fixed-size RPCs retain no client buffers and
      * kernel timeouts must also work if the whole process is stopped. Every

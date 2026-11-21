@@ -8,8 +8,10 @@
  * It has no create callback: files are made with mknod and then opened, the
  * fallback the Linux kernel uses. /generated reports size 0 and sets
  * direct_io, like a procfs-style file. QFUSE_COMPAT_RELEASE_MS makes every
- * release take that long; QFUSE_COMPAT_CREATE adds a create callback. The
- * record is readable as /report.
+ * release take that long; QFUSE_COMPAT_CREATE adds a create callback;
+ * QFUSE_COMPAT_INIT makes init lower the transfer sizes and decline
+ * attributes with readdir. The record, including the last rename target and
+ * the number of truncate callbacks, is readable as /report.
  */
 #define FUSE_USE_VERSION 31
 #include <fuse.h>
@@ -36,7 +38,9 @@ struct entry {
 static struct entry entries[ENTRIES];
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct fuse_conn_info seen;
-static unsigned plus_asked, plain_asked, creates, mknods;
+static unsigned plus_asked, plain_asked, creates, mknods, truncates;
+static char renamed_to[200] = "-";
+static int small_transfers;
 static size_t largest_read, largest_write;
 static long release_ms;
 
@@ -62,6 +66,13 @@ static void *start(struct fuse_conn_info *conn, struct fuse_config *config)
 {
     (void)config;
     seen = *conn;
+    /* With QFUSE_COMPAT_INIT the filesystem asks for smaller transfers and
+     * declines attributes with readdir, as init is allowed to. */
+    if (small_transfers) {
+        conn->max_write = 16384;
+        conn->max_read = 16384;
+        conn->want &= ~FUSE_CAP_READDIRPLUS;
+    }
     return NULL;
 }
 static void fill_stat(const struct entry *e, struct stat *st)
@@ -88,7 +99,7 @@ static int attributes(const char *path, struct stat *st, struct fuse_file_info *
     }
     if (!strcmp(path, "/report")) {
         st->st_mode = S_IFREG | 0444;
-        st->st_size = 512;
+        st->st_size = 900;
         return 0;
     }
     if (!strcmp(path, "/generated")) {
@@ -179,8 +190,8 @@ static int open_file(const char *path, struct fuse_file_info *fi)
         fi->direct_io = 1;
         return 0;
     }
-    /* The kernel never passes these to open; a create fallback must not. */
-    if (fi->flags & (O_CREAT | O_EXCL))
+    /* The kernel never passes these to open; QFuse must not either. */
+    if (fi->flags & (O_CREAT | O_EXCL | O_TRUNC))
         creates++;
     pthread_mutex_lock(&lock);
     struct entry *e = find(path);
@@ -211,7 +222,7 @@ static int read_file(const char *path, char *out, size_t size, off_t offset,
                      struct fuse_file_info *fi)
 {
     (void)path;
-    char text[512];
+    char text[900];
     pthread_mutex_lock(&lock);
     const char *from;
     size_t have;
@@ -220,10 +231,10 @@ static int read_file(const char *path, char *out, size_t size, off_t offset,
                                 "proto_major=%u\nproto_minor=%u\nmax_write=%u\nmax_read=%u\n"
                                 "capable=%u\nreaddir_plus_asked=%u\nreaddir_plain_asked=%u\n"
                                 "largest_read=%zu\nlargest_write=%zu\nmknods=%u\n"
-                                "create_flags_at_open=%u\n",
+                                "create_flags_at_open=%u\ntruncates=%u\nrenamed_to=%s\n",
                                 seen.proto_major, seen.proto_minor, seen.max_write, seen.max_read,
                                 seen.capable, plus_asked, plain_asked, largest_read,
-                                largest_write, mknods, creates);
+                                largest_write, mknods, creates, truncates, renamed_to);
         from = text;
     } else if (fi->fh == GENERATED_FH) {
         static char generated[GENERATED_BYTES];
@@ -268,6 +279,7 @@ static int truncate_file(const char *path, off_t size, struct fuse_file_info *fi
     if (size < 0 || size > BYTES)
         return -EFBIG;
     pthread_mutex_lock(&lock);
+    truncates++;
     struct entry *e = find(path);
     if (e && !e->directory) {
         if ((size_t)size > e->size)
@@ -310,8 +322,10 @@ static int rename_file(const char *from, const char *to, unsigned flags)
         free(target->data);
         target->used = 0;
     }
-    if (source)
+    if (source) {
         strcpy(source->path, to);
+        strcpy(renamed_to, to);
+    }
     pthread_mutex_unlock(&lock);
     return source ? 0 : -ENOENT;
 }
@@ -334,5 +348,6 @@ int main(int argc, char **argv)
                                   .rename = rename_file};
     if (getenv("QFUSE_COMPAT_CREATE"))
         ops.create = create_file;
+    small_transfers = getenv("QFUSE_COMPAT_INIT") != NULL;
     return fuse_main(argc, argv, &ops, NULL);
 }

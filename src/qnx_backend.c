@@ -68,7 +68,7 @@ struct open_file {
     struct qf_request opener;
     char *entries;
     size_t entries_size;
-    int listed;
+    int listed, served; /* snapshot taken; entries already returned from it */
 };
 static _Thread_local struct open_file *clone_source;
 struct fuse_session {
@@ -95,6 +95,8 @@ static struct {
     size_t node_count;
     ino_t inode_sequence;
     unsigned hidden_count, hidden_sequence, physical_ocbs;
+    /* Random per-instance part of hidden names, so clients cannot predict them. */
+    unsigned long long hidden_token;
     iofunc_mount_t mount;
     iofunc_funcs_t functions;
     resmgr_connect_funcs_t connect;
@@ -312,6 +314,7 @@ static void free_ocb_actual(iofunc_ocb_t *base)
     server.physical_ocbs--;
     free(f->entries);
     free(f);
+    settle_notify();
 }
 /* Why an ordinary unmount must be refused, if it must: EBUSY while a client
  * has something open; ETXTBSY when all that is left is held by the memory
@@ -497,13 +500,25 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
             error = ECANCELED;
             goto done;
         }
-        result = qf_create(&r, path, msg->connect.mode & 07777, &created_fi);
+        /* The filesystem never sees O_TRUNC (QFuse truncates separately, as
+         * the Linux kernel does without atomic truncation) or O_NOCTTY. */
+        created_fi.flags &= ~(O_TRUNC | O_NOCTTY);
+        /* The file is created by this server, as root. Set-ID bits are only
+         * applied once it belongs to the client, so that no root-owned
+         * set-ID file exists in between. */
+        mode_t wanted = msg->connect.mode & 07777;
+        result = qf_create(&r, path, wanted & 0777, &created_fi);
         if (result < 0) {
             error = -result;
             goto done;
         }
         created = 1;
         error = creation_owner(&r, path, &created_fi, info);
+        if (!error && (wanted & 07000)) {
+            result = qf_chmod(&r, path, wanted, &created_fi);
+            /* A filesystem without chmod simply has no such bits. */
+            error = result < 0 && result != -ENOSYS ? -result : 0;
+        }
         if (error) {
             qf_release(&r, path, &created_fi);
             qf_unlink(&r, path);
@@ -595,6 +610,9 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
     f->handle->fi.flags =
         (msg->connect.ioflag & ~O_ACCMODE) |
         ((access_mode & _IO_FLAG_EX) ? O_RDONLY : (access_mode ? access_mode - 1 : O_RDONLY));
+    /* An open of a file that exists is not given the creation flags, nor
+     * O_TRUNC: truncation is a separate callback below, as on Linux. */
+    f->handle->fi.flags &= ~(O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC);
     /* stat, lstat, chmod, chown and utime arrive as opens that request no
      * access, and access() as an O_PERMCHECK open. Neither needs a filesystem
      * handle: skipping open and release saves two callbacks, which are network
@@ -853,12 +871,21 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *base)
             update_attr(&attr, &current);
             give_stat = iofunc_check_access(ctp, &attr, S_IEXEC, info) == EOK;
         }
+        /* rewinddir() must show the directory as it is now: a read from the
+         * start after entries were already returned takes a new snapshot. */
+        if (f->listed && f->served && offset == 0) {
+            free(f->entries);
+            f->entries = NULL;
+            f->entries_size = 0;
+            f->listed = f->served = 0;
+        }
         if (!f->listed) {
             struct directory_builder b = {f, n->path, 0, 0, give_stat, ctp};
             /* Ask for attributes with the names only when this client can
              * be given them, as the kernel does with READDIRPLUS. */
             int result = qf_readdir(&r, n->path, &b, collect, 0, &f->handle->fi,
-                                    give_stat ? FUSE_READDIR_PLUS : 0);
+                                    give_stat && server.session.readdir_plus ? FUSE_READDIR_PLUS
+                                                                             : 0);
             if (result < 0 || b.error || request_cancelled()) {
                 error = request_cancelled() ? _RESMGR_NOREPLY : result < 0 ? -result : b.error;
                 free(f->entries);
@@ -899,6 +926,7 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *base)
         }
         _IO_SET_READ_NBYTES(ctp, length);
         resmgr_msgreply(ctp, buffer, length);
+        f->served = 1;
         if (xtype != _IO_XTYPE_OFFSET)
             base->offset = index;
     } else {
@@ -916,7 +944,8 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *base)
             wanted = TRANSFER_MAX;
         int single = 1;
         for (;;) {
-            size_t piece = wanted - length < READ_LIMIT ? wanted - length : READ_LIMIT;
+            size_t limit = server.session.max_read;
+            size_t piece = wanted - length < limit ? wanted - length : limit;
             int result = qf_read(&r, n->path, buffer, piece, offset + (off_t)length,
                                  &f->handle->fi);
             if (request_cancelled()) {
@@ -937,12 +966,15 @@ static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *base)
                 break;
             }
             single = 0;
-            if (result && resmgr_msgwrite(ctp, buffer, (size_t)result, length) == -1) {
+            /* MsgWrite stops at the end of the client's reply buffer. A client
+             * whose buffer is smaller than the count it sent gets what fits. */
+            ssize_t placed = result ? resmgr_msgwrite(ctp, buffer, (size_t)result, length) : 0;
+            if (placed == -1) {
                 error = errno;
                 goto done;
             }
-            length += (size_t)result;
-            if (last)
+            length += (size_t)placed;
+            if (last || placed < result)
                 break;
         }
         if (offset > INT64_MAX - (off_t)length) {
@@ -1022,6 +1054,8 @@ static int io_close(resmgr_context_t *ctp, void *reserved, iofunc_ocb_t *base)
     if (f->registered) {
         if (n->opens)
             n->opens--;
+        if (f->pager && n->pager_opens)
+            n->pager_opens--;
         f->registered = 0;
     }
     if (info)
@@ -1050,10 +1084,20 @@ REJECT_IO(io_acl, io_acl_t, ENOSYS)
 #define SETTLE_NS 100000000ULL
 static void settle_releases(const char *path)
 {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    uint64_t end = (uint64_t)t.tv_sec * 1000000000ULL + (uint64_t)t.tv_nsec + SETTLE_NS;
+    struct timespec deadline;
+    clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_nsec += SETTLE_NS;
+    if (deadline.tv_nsec >= 1000000000L) {
+        deadline.tv_sec++;
+        deadline.tv_nsec -= 1000000000L;
+    }
+    /* The wait ends when a release completes, when the client gives up, or at
+     * the deadline. It is a client wait: the cancel monitor can end it. */
+    waiting_begin();
     while (!request_cancelled()) {
+        pthread_mutex_lock(&settle_mutex);
+        uint64_t seen = settle_epoch;
+        pthread_mutex_unlock(&settle_mutex);
         state_lock();
         /* The path itself, or for a directory anything inside it: a file
          * hidden there until its release would make the directory non-empty. */
@@ -1068,12 +1112,17 @@ static void settle_releases(const char *path)
                 pending = n->hidden || n->handles;
         }
         state_unlock();
-        clock_gettime(CLOCK_MONOTONIC, &t);
-        if (!pending || (uint64_t)t.tv_sec * 1000000000ULL + (uint64_t)t.tv_nsec >= end)
-            return;
-        struct timespec pause = {0, 1000000};
-        nanosleep(&pause, NULL);
+        if (!pending)
+            break;
+        pthread_mutex_lock(&settle_mutex);
+        int expired = 0;
+        while (settle_epoch == seen && !expired && !request_cancelled())
+            expired = pthread_cond_timedwait(&settle_changed, &settle_mutex, &deadline) != 0;
+        pthread_mutex_unlock(&settle_mutex);
+        if (expired)
+            break;
     }
+    waiting_end();
 }
 static int namespace_connect(resmgr_context_t *c)
 {
@@ -1327,6 +1376,8 @@ int fuse_mount(struct fuse *f, const char *path)
     if (!server.context)
         goto failure;
     int admin_error = admin_start();
+    if (!admin_error)
+        admin_error = -settle_start();
     if (admin_error) {
         errno = -admin_error;
         goto failure;
@@ -1459,6 +1510,14 @@ void fuse_session_exit(struct fuse_session *session)
 {
     if (session)
         fuse_exit(session->owner);
+}
+/* There is no FUSE device on QNX: requests arrive as native messages, so there
+ * is no descriptor to hand out. Programs that only use it to set close-on-exec
+ * get -1 and carry on. */
+int fuse_session_fd(struct fuse_session *session)
+{
+    (void)session;
+    return -1;
 }
 int fuse_session_exited(struct fuse_session *session)
 {

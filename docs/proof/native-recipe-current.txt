@@ -1,5 +1,5 @@
 Current source rebuilt using the real QNX 8 SDK recurse.mk/common.mk/qtargets.mk recipe.
-Author-run, 2026-11-21 UTC, from the public source archive of revision 380f4c9 (the revision
+Author-run, 2026-11-21 UTC, from the public source archive of revision 97b32ba (the revision
 the recipe pins, whose core is recorded in core-builds.json), unpacked on the Linux filesystem
 of the same author-owned SDK host; not independent adoption.
 Command: make -C integration/qnx-ports/qfuse QNX_PROJECT_ROOT=<unpacked source>

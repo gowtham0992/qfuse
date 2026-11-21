@@ -1,0 +1,78 @@
+The QNX patches against each upstream project's current branch
+Author-run, 2026-11-21 UTC, four-CPU QNX 8.0 QEMU guests (aarch64le and x86_64), against the
+QFuse library build recorded in core-builds.json. Done before the patches were offered upstream,
+because the ports in this repository are pinned to releases. The builds were copied over the
+deployed ones for these runs only; the pinned builds were deployed again and checksum-matched
+afterwards. No physical target.
+
+exFAT: relan/exfat master 1264da3 plus patches/exfat-qnx.patch, built with the project's own
+autotools build (configure --host=<cpu>-unknown-nto-qnx8.0.0, SDK GNU-named compiler driver).
+configure found QFuse as fuse3 through pkg-config (FUSE_USE_VERSION 30).
+Offered as https://github.com/relan/exfat/pull/218
+
+== aarch64le exFAT (upstream master 1264da3 + platform.h patch)
+PASS native exFAT: format, mount, write/read across clusters, rename, Unicode and case-insensitive names, truncate, four concurrent clients, persistence across remount, removal, read-only mount
+INFO synced files: 3 of 3 kills recovered, slowest 306 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no entry
+PASS exFAT killed mid-write three times: checked and served again each time, every synced file intact, volume passes its check afterwards
+INFO files only closed: 3 of 3 kills recovered, slowest 303 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no 
+PASS the same with a client that only writes and closes: every closed file intact, volume passes its check afterwards
+INFO no check, files only closed: 3 of 3 kills recovered; 9 files completed, 0 not intact; read-only check afterwards: no errors
+== x86_64 exFAT (upstream master 1264da3 + platform.h patch)
+PASS native exFAT: format, mount, write/read across clusters, rename, Unicode and case-insensitive names, truncate, four concurrent clients, persistence across remount, removal, read-only mount
+INFO synced files: 3 of 3 kills recovered, slowest 500 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no entry
+PASS exFAT killed mid-write three times: checked and served again each time, every synced file intact, volume passes its check afterwards
+INFO files only closed: 3 of 3 kills recovered, slowest 263 ms including the check; 9 files completed, 0 not intact; the file being written at each kill was left at 0, 0 and 0 of 196608 bytes (-1: no 
+PASS the same with a client that only writes and closes: every closed file intact, volume passes its check afterwards
+INFO no check, files only closed: 3 of 3 kills recovered; 9 files completed, 0 not intact; read-only check afterwards: no errors
+
+SSHFS: libfuse/sshfs master ba33bab (3.7.7) with one change, "&& !defined(__QNXNTO__)" on the
+guard around the FD_CLOEXEC call. sshfs.c and cache.c were compiled directly with the
+definitions meson.build passes; meson itself was not run. The directory-attribute hunk of
+patches/sshfs-qnx.patch is not part of this build.
+Offered as https://github.com/libfuse/sshfs/pull/410
+
+== aarch64le read-only (upstream master ba33bab, 3.7.7, one-line guard)
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS negative connection: authentication failure exits and detaches the staged mount
+== x86_64 read-only (upstream master ba33bab, 3.7.7, one-line guard)
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS negative connection: authentication failure exits and detaches the staged mount
+
+== aarch64le writable
+PASS SSHFS concurrent namespace: 8 clients create/write/rename/read/unlink independent files
+PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod, timestamps, rename, symlink, statfs and persisted remount
+== x86_64 writable
+PASS SSHFS concurrent namespace: 8 clients create/write/rename/read/unlink independent files
+PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod, timestamps, rename, symlink, statfs and persisted remount
+
+bindfs: src/ of mpartel/bindfs master 51d00ea is identical to the pinned 1.18.4 release, so the
+result in current-bindfs.txt applies. The reason for the patch, from a probe on the x86_64
+guest opening /data and using the descriptor as a directory:
+
+O_RDONLY: open -> ok
+  fchdir -> Not a directory
+  fstatat(fd, "qfuse") -> Not a directory
+  utimensat(fd, "qfuse") -> Not a directory
+O_RDONLY | O_DIRECTORY: open -> ok
+  fchdir -> ok
+  fstatat(fd, "qfuse") -> ok
+  utimensat(fd, "qfuse") -> ok
+Offered as https://github.com/mpartel/bindfs/pull/187

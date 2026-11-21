@@ -407,6 +407,27 @@ aborts on Linux as well ([linux-case-variant.txt](../proof/linux-case-variant.tx
 and releases run one at a time. See
 [the supported profile](profile.md#behaviour-shared-with-linux-fuse).
 
+## The patches against upstream's current code
+
+The ports are pinned to releases. Before the three patches were offered
+upstream, each was checked against the project's current branch
+([upstream-current.txt](../proof/upstream-current.txt)):
+
+- **exFAT** master built with the project's own autotools build for both
+  architectures and passed `test-exfat` and `test-exfat-crash` on both guests.
+  Offered as [relan/exfat#218](https://github.com/relan/exfat/pull/218).
+- **SSHFS** master (3.7.7, about 500 changed lines in `sshfs.c` since the
+  pinned 3.7.3) needs only the one-line transport guard. It passed the
+  read-only and writable SFTP checks on both guests. `meson` was not run for
+  the cross build. Offered as
+  [libfuse/sshfs#410](https://github.com/libfuse/sshfs/pull/410).
+- **bindfs** master has the same `src/` as the pinned 1.18.4. A probe on the
+  guest shows why the patch is needed: a directory opened with `O_RDONLY`
+  alone fails `fchdir()` and the `*at()` calls with `ENOTDIR` on QNX 8.0.
+  Offered as [mpartel/bindfs#187](https://github.com/mpartel/bindfs/pull/187).
+
+These are open pull requests. None has been reviewed or accepted.
+
 ## Real-time foundation
 
 `test-realtime` confines itself, a filesystem and four priority-10 clients to

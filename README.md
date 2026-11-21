@@ -285,6 +285,15 @@ header; its FUSE code is unchanged.
 These are tested compatibility baselines, not a claim that every FUSE program
 or mount option works.
 
+The three patches are offered to their projects:
+[relan/exfat#218](https://github.com/relan/exfat/pull/218),
+[mpartel/bindfs#187](https://github.com/mpartel/bindfs/pull/187) and
+[libfuse/sshfs#410](https://github.com/libfuse/sshfs/pull/410) (the transport
+guard only). Before offering them, each was built and tested on QNX against
+the project's current branch, not only the pinned release
+([upstream-current.txt](docs/proof/upstream-current.txt)). They are open pull
+requests; none has been reviewed or accepted.
+
 The [porting guide](docs/guide/porting.md) explains how to evaluate another
 filesystem. The [qnx-ports recipe](integration/qnx-ports/qfuse) is proposed in
 [upstream PR #334](https://github.com/qnx-ports/build-files/pull/334); acceptance

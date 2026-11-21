@@ -79,4 +79,28 @@ O_RDONLY | O_DIRECTORY: open -> ok
   fchdir -> ok
   fstatat(fd, "qfuse") -> ok
   utimensat(fd, "qfuse") -> ok
-Offered as https://github.com/mpartel/bindfs/pull/187
+Offered as https://github.com/mpartel/bindfs/pull/187, since changed to add O_DIRECTORY wherever
+it is defined rather than on QNX only. bindfs's own test suite on Linux, with and without that
+change, in a privileged Debian 12 container (the suite stops at the same O_DIRECT test case
+both times, so the cases after it did not run in either):
+
+bindfs master 51d00ea on Linux 6.8.0-117-generic, libfuse 3.14.0
+== unchanged: build exit=0
+make check exit=2
+PASS: test_rate_limiter_valgrind.sh
+All 2 tests passed
+ERROR: testcase `O_DIRECT reads with O_DIRECT ignored' failed
+test failed
+FAIL: test_bindfs.rb
+1 of 1 test failed
+1
+== patched: build exit=0
+make check exit=2
+PASS: test_rate_limiter_valgrind.sh
+All 2 tests passed
+ERROR: testcase `O_DIRECT reads with O_DIRECT ignored' failed
+test failed
+FAIL: test_bindfs.rb
+1 of 1 test failed
+1
+same failing test cases in both

@@ -11,8 +11,10 @@ carry complete SFTP attributes are flagged `FUSE_FILL_DIR_PLUS`, so a directory
 listing can answer the stat calls that follow it. The callbacks and SFTP
 protocol code remain upstream. This patch is GPL-2.0-only.
 
-`bindfs-qnx.patch` selects `O_DIRECTORY` when opening bindfs 1.18.4's backing
-folder on QNX, for its directory-descriptor operations. Bindfs also uses the
+`bindfs-qnx.patch` adds `O_DIRECTORY`, wherever it is defined, when bindfs
+1.18.4 opens its backing folder, for its directory-descriptor operations: on
+QNX a directory opened without it cannot be used with `fchdir()` or the
+`*at()` calls. Bindfs also uses the
 explicit optional directory-entry adapter. This patch is GPL-2.0-or-later,
 matching bindfs. Sources and license texts are fetched unchanged and hash-locked;
 patches are applied to private build copies.

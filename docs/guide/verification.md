@@ -481,7 +481,9 @@ upstream, each was checked against the project's current branch
 - **bindfs** master has the same `src/` as the pinned 1.18.4. A probe on the
   guest shows why the patch is needed: a directory opened with `O_RDONLY`
   alone fails `fchdir()` and the `*at()` calls with `ENOTDIR` on QNX 8.0.
-  Offered as [mpartel/bindfs#187](https://github.com/mpartel/bindfs/pull/187).
+  Offered as [mpartel/bindfs#187](https://github.com/mpartel/bindfs/pull/187),
+  which adds the flag wherever it is defined rather than on QNX only; bindfs's
+  own test suite on Linux gives the same result with and without it.
 
 The two that remain are open pull requests. Neither has been reviewed or
 accepted.

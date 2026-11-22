@@ -4,11 +4,11 @@ from pathlib import Path
 ROOT_FILES = ('LICENSE','README.md','THIRD_PARTY.md','Makefile','Dockerfile.dev','Dockerfile.verify',
               'Dockerfile.target','Dockerfile.share','.gitignore','.gitattributes','.dockerignore',
               '.clang-format','upstream.lock.json','sshfs-dependencies.lock.json','bindfs.lock.json','exfat.lock.json')
-EXTENSIONS={'.c','.h','.inc','.py','.sh','.patch','.md','.txt','.cast','.json','.tsv','.yml','.yaml','.mk','.rules'}
+EXTENSIONS={'.c','.h','.inc','.py','.sh','.patch','.md','.txt','.cast','.json','.tsv','.yml','.yaml','.mk','.rules','.svg','.png'}
 
 def public_files(root:Path):
     files=[]
-    for name in ('src','include','tests','scripts','patches','integration','examples','.github','docs/guide','docs/proof'):
+    for name in ('src','include','tests','scripts','patches','integration','examples','.github','docs/guide','docs/proof','docs/assets'):
         base=root/name
         if not base.exists():continue
         for path in base.rglob('*'):

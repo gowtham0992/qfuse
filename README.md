@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/qfuse-logo-dark.svg">
+    <img src="docs/assets/qfuse-logo-light.svg" alt="QFuse: Linux FUSE filesystems, native on QNX 8.0" width="460">
+  </picture>
+</p>
+
 # QFuse
 
 **Filesystems written for Linux's FUSE API, running on QNX 8.0 as native

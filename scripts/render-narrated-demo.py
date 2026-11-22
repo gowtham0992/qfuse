@@ -108,22 +108,39 @@ def draw_caption(draw, words):
     for j, line in enumerate(lines):
         draw.text((80, top + j * 40), line, font=caption_font, fill=INK)
 
+# The logo, if it has been generated (scripts/make-logo.py). Its badge has
+# the same background colour as the video.
+mark_file = Path(__file__).resolve().parents[1] / 'docs/assets/qfuse-mark-512.png'
+mark = None
+if mark_file.is_file():
+    badge = Image.open(mark_file).convert('RGBA')
+    mark = Image.alpha_composite(Image.new('RGBA', badge.size, BG), badge).convert('RGB')
+if mark:
+    mark_small = mark.resize((64, 64), Image.LANCZOS)
+    mark_large = mark.resize((360, 360), Image.LANCZOS)
+
 frames = int(duration * fps) + 1
 for frame in range(frames):
     t = frame / fps
     item = next(x for x in timeline if x['start'] <= t < x['start'] + x['length'] or x is timeline[-1])
     picture = Image.new('RGB', (width, height), BG); draw = ImageDraw.Draw(picture)
-    draw.text((64, 36), 'QFuse', font=big, fill=INK)
-    draw.text((290, 54), "Linux's FUSE filesystems as native QNX 8.0 resource managers", font=small, fill=DIM)
+    if mark:
+        picture.paste(mark_small, (60, 30))
+    draw.text((132 if mark else 64, 36), 'QFuse', font=big, fill=INK)
+    draw.text((358 if mark else 290, 54), "Linux's FUSE filesystems as native QNX 8.0 resource managers", font=small, fill=DIM)
     draw.line((64, 110, width - 64, 110), fill=EDGE, width=2)
     if item['kind'] == 'intro':
         draw.text((96, 210), 'Linux filesystems, running on QNX.', font=big, fill=ACCENT)
-        for j, line in enumerate(['SSHFS, exFAT and bindfs: 12, 7 and 4 lines added to their source',
+        if mark:
+            picture.paste(mark_large, (width - 64 - 360, 190))
+        for j, line in enumerate(['exFAT with 7 added lines, bindfs with 4, SSHFS unchanged',
                                   'Each one an ordinary QNX process: kill it and its supervisor restarts it',
                                   'A stalled server cannot hang the target or disturb real-time work',
                                   'Real terminal output from ' + a.target_note]):
             draw.text((96, 330 + j * 64), line, font=font, fill=INK if j < 3 else DIM)
     elif item['kind'] == 'outro':
+        if mark:
+            picture.paste(mark_large, (width - 64 - 360, 190))
         draw.text((96, 210), 'github.com/gowtham0992/qfuse', font=big, fill=ACCENT)
         for j, line in enumerate(['Experimental. Tested subset of the FUSE 3 high-level API.',
                                   'Root-managed mounts. Verified in QEMU on x86_64 and aarch64le.',

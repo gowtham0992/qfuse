@@ -5,11 +5,42 @@
   </picture>
 </p>
 
+<p align="center">
+  <b>Run filesystems written for Linux's FUSE API on QNX 8.0, as native resource managers.</b><br>
+  No kernel module. No shared daemon. Little or no change to the filesystem's source.
+</p>
+
+<p align="center">
+  <a href="https://github.com/gowtham0992/qfuse/actions/workflows/host.yml"><img src="https://github.com/gowtham0992/qfuse/actions/workflows/host.yml/badge.svg" alt="Host checks"></a>
+  <img src="https://img.shields.io/badge/QNX-8.0-0f766e" alt="QNX 8.0">
+  <img src="https://img.shields.io/badge/API-FUSE%203%20high--level-0f766e" alt="FUSE 3 high-level API">
+  <img src="https://img.shields.io/badge/targets-x86__64%20%7C%20aarch64le-475569" alt="x86_64 and aarch64le">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-475569" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/guide/codelab.md">Codelab</a> ·
+  <a href="#port-your-own-filesystem">Port your own</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="docs/guide/verification.md">Verification</a> ·
+  <a href="#status-and-scope">Status</a>
+</p>
+
 # QFuse
 
-**Filesystems written for Linux's FUSE API, running on QNX 8.0 as native
-resource managers.** Three are ported and tested here. One needs seven added
-lines, one four, one none.
+On Linux a FUSE filesystem is a process fed by a kernel module. QNX is a
+microkernel: every filesystem is already a process that answers messages.
+QFuse is a `libfuse3.a` that turns those native messages into FUSE callbacks,
+so an existing filesystem is compiled against it and mounts as an ordinary QNX
+path.
+
+```text
+Linux:  application -> kernel VFS -> fuse.ko -> /dev/fuse -> libfuse -> filesystem callbacks
+QNX:    application -> message pass ------------------------> QFuse  -> filesystem callbacks
+```
+
+Three filesystems are ported and tested:
 
 | You want to | Filesystem | Change to its source |
 | --- | --- | --- |
@@ -17,42 +48,15 @@ lines, one four, one none.
 | Mount a laptop or server folder on the target over SSH | [SSHFS 3.7.3](https://github.com/libfuse/sshfs) | none; an optional 11 lines speed up listings |
 | Present a directory with different permissions | [bindfs 1.18.4](https://github.com/mpartel/bindfs) | 4 lines |
 
-On Linux a FUSE filesystem is a process fed by a kernel module. QNX is a
-microkernel: every filesystem is already a process that answers messages.
-QFuse is a `libfuse3.a` that turns those native messages into FUSE callbacks,
-so the filesystem's own code needs little or no change, and there is no kernel
-module and no shared daemon.
-
-```text
-Linux:  application -> kernel VFS -> fuse.ko -> /dev/fuse -> libfuse -> filesystem callbacks
-QNX:    application -> message pass ------------------------> QFuse  -> filesystem callbacks
-```
-
-## Try it
-
-On a QNX 8.0 target, as root, once the programs are [built](docs/guide/build.md)
-and copied over:
-
-```sh
-# an exFAT card, checked and served again if its driver ever dies
-qfuse-mount start --restart --check "exfatfsck -p /dev/lo0" /data/card -- mount.exfat-fuse /dev/lo0 /data/card
-# a laptop folder over SSH; programs run straight from it
-qfuse-mount sshfs -F /root/.ssh/laptop_config developer@laptop:/build-output /data/laptop
-qfuse-mount status /data/card
-```
-
-- The [codelab](docs/guide/codelab.md) ports the exFAT driver from an empty
-  directory in about 30 minutes.
-- `python3 scripts/port-audit.py <source directory>` reads another FUSE
-  filesystem's source and reports what it needs from QFuse before you compile
-  anything.
-- [How AI was used, and how it was kept honest](docs/guide/ai-workflow.md):
-  the working rules, and two rounds of hostile review by a second model whose
-  every claim had to survive the target.
+<p align="center">
+  <img src="docs/assets/demo-kill-exfat.png" alt="The exFAT driver is killed on QNX; it is checked and served again, and macOS accepts the volume" width="820"><br>
+  <sub>From the demo, actual output: the exFAT driver is killed, checked and served again, and macOS accepts the volume.</sub>
+</p>
 
 ## What the microkernel adds
 
-Each of these is the microkernel's doing, and each is tested here on QNX 8.0:
+A filesystem here is one ordinary process, and QNX treats it like one. Each row
+is tested on QNX 8.0.
 
 | Situation | What happens |
 | --- | --- |
@@ -64,127 +68,133 @@ Each of these is the microkernel's doing, and each is tested here on QNX 8.0:
 How each was measured, and what it does not show, is in
 [verification](docs/guide/verification.md).
 
-## Status and scope
+## Quick start
 
-QFuse is experimental: a tested, source-compatible subset of the FUSE 3
-high-level API (version 31), with mounts managed by root. It is verified on
-QNX 8.0 x86_64 and aarch64le in QEMU with four processors; no physical board
-has been tested, the timing figures are medians on an emulator, and no
-hard-real-time or safety claim is made. Building needs a Linux x86_64 host
-with QNX SDP 8.0. The [supported profile](docs/guide/profile.md) says exactly
-what is and is not provided. An optional
-[service profile](docs/guide/security.md) runs SSHFS and SSH under a dedicated
-non-root user; it is verified on ARM QEMU and needs target-specific
-security-policy integration.
-
-## Where it fits
-
-Developers arriving at QNX know Linux tools, and several everyday ones are
-FUSE filesystems. QNX 8.0's [discontinuation notice](https://www.qnx.com/developers/docs/relnotes8.0/com.qnx.doc.discontinuation_notice/topic/networking.html)
-removes `fs-cifs` and directs users to compatible third-party SMBv3 clients;
-Qnet is also discontinued. The filesystems described in QNX 8.0's
-[System Architecture guide](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/fsys.html)
-are QNX 6 power-safe, DOS/FAT, Ext2, UDF, Squash and the compressed/trusted-disk
-layers; exFAT is not among them.
-
-QFuse gives developers a tested porting layer for high-level FUSE code. SSHFS
-mounts a server through authorized SSH/SFTP access with key authentication and
-a pinned host key, without configuring an NFS export; it does not mount SMB
-shares or replace Qnet's distributed services. The exFAT driver reads and
-writes volumes that macOS also accepts, from an image file or a QNX block
-device. bindfs exercises another callback-based filesystem. Other FUSE projects
-require individual evaluation.
-
-QNX's [NFS client](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.user_guide/topic/fsystems_NFS.html)
-and [VS Code Toolkit](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.qnxtoolkit.user_guide/topic/launching_an_application.html)
-still support established sharing and deployment workflows. See
-[background and prior art](docs/guide/background.md) for the historical context
-and the limits of the demand evidence.
-
-## Prior art and naming
-
-The [QNX Community FUSE Project](https://community.qnx.com/sf/projects/qnx_community_fuse_project/),
-created in 2009, already described mapping FUSE onto QNX resource managers. Its
-[wiki](https://community.qnx.com/sf/wiki/do/viewPage/projects.qnx_community_fuse_project/wiki/HomePage)
-uses the name `qfuse`, libfuse 2.7.4 and QNX 6.3.2. This repository is an
-independent implementation for a tested QNX 8.0/FUSE 3 subset; it is not a
-continuation of that source tree or an official QNX product. The architectural
-idea and name have precedent. Our implementation, supported subset, interruption
-handling, lifecycle tools and current verification are the work presented here.
-Upstream libfuse fixtures and their licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
-
-## Use it on QNX
-
-After building and deploying the applications and their dependencies, configure
-your target's OpenSSH client for key authentication and a pinned host key:
+**1. Build** on a Linux x86_64 host with your own QNX SDP 8.0:
 
 ```sh
+export QNX_SDP_ROOT="${QNX_SDP_ROOT:-$HOME/qnx800}"
+source "$QNX_SDP_ROOT/qnxsdp-env.sh"
+export QFUSE_ARCH=x86_64          # or aarch64le, to match your target
+make install-sshfs                # the library, the tools and SSHFS
+make exfat                        # the exFAT driver, formatter and checker
+```
+
+**2. Copy** the programs to the target. [Build and deployment](docs/guide/build.md)
+lists them and where they are written.
+
+**3. Mount**, on the QNX 8.0 target as root:
+
+```sh
+# An exFAT card: checked and served again if its driver ever dies.
+qfuse-mount start --restart --check "exfatfsck -p /dev/lo0" /data/card -- mount.exfat-fuse /dev/lo0 /data/card
+
+# A laptop folder over SSH: programs run straight from it.
 qfuse-mount sshfs -F /root/.ssh/laptop_config developer@laptop:/build-output /data/laptop
 /data/laptop/hello
-qfuse-mount status /data/laptop
-qfuse-mount stop /data/laptop
+
+qfuse-mount status /data/card
+qfuse-mount stop /data/card
 ```
 
-The first command starts the filesystem in the background and waits for it to
-be ready. Build new executables in the shared output folder on your development
-computer; execute them directly from QNX. The optional
-[local live-workflow lab](docs/guide/live-workflow.md) exports a scoped folder
-without enabling a host SSH service.
-
-When a callback or network operation stalls, an application can use signals or
-QNX kernel timeouts to interrupt its wait. Filesystem code may still be running:
-cancellation does not roll back writes or forcibly cancel third-party threads.
-Namespace work on independent canonical paths can proceed while a callback is
-stalled. Operations that overlap the affected path queue in arrival order, and
-their client waits remain interruptible. Shared third-party locks or transports
-can still block callbacks.
-Use `qfuse-mount stop --force /data/laptop` for explicit process-level recovery,
-or start the mount with `--restart` to have a filesystem that dies started again
-at the same path. [Usage](docs/guide/usage.md) covers both.
-
-An exFAT volume, from an image file or a block device such as QNX's
-`devb-loopback`, restarted after a crash once it has passed a check:
-
-```sh
-qfuse-mount start --restart --check "/data/qfuse/exfatfsck -p /dev/lo0" /data/card -- \
-    /data/qfuse/mount.exfat-fuse /dev/lo0 /data/card
-```
-
-## Build on a Linux SDK host
+Never built for QNX before? The [codelab](docs/guide/codelab.md) takes the exFAT
+driver from an empty directory to a mounted, killed, checked and restarted
+filesystem in about 30 minutes. The shortest possible check is the
+[reproduction guide](docs/guide/reproduce.md): build, mount the hello example,
+read its file, stop it.
 
 | | |
 | --- | --- |
 | QNX version | QNX OS 8.0, built with QNX SDP 8.0 |
 | Target | QEMU guests generated by `mkqnximage`: x86_64 and aarch64le (`virt`), four CPUs, 512 MB. No physical board has been tested. |
 | Toolchain | QNX SDP 8.0 `qcc` with the `gcc_ntox86_64` and `gcc_ntoaarch64le` variants, on a Linux x86_64 host (Ubuntu 22.04 and 24.04 userlands) |
+| Host needs | Bash, GNU make, a host C compiler, Python 3 with venv/pip, patch, pkg-config, ninja, tar and xz. Downloads are pinned and checked; the SDK stays in your own installation. |
 
-Requirements: your own activated QNX SDP 8.0; Bash, GNU make, a host C compiler,
-Python 3 with venv/pip, patch, pkg-config, ninja, tar and xz. Downloads are pinned
-and checked. The SDK and target runtime remain in your own installation.
+## Port your own filesystem
+
+Any filesystem that uses libfuse's high-level API (`struct fuse_operations`,
+`fuse_main`) is a candidate. Start by letting the audit read its source:
 
 ```sh
-# Portable callback checks, using the host compiler:
-make check
-
-# Select your licensed SDK and QNX target architecture:
-export QNX_SDP_ROOT=/opt/qnx800
-source "$QNX_SDP_ROOT/qnxsdp-env.sh"
-export QFUSE_ARCH=x86_64       # or aarch64le
-make install-sshfs
+python3 scripts/port-audit.py /path/to/filesystem-source
 ```
 
-This builds real GLib/libffi, the library, applications and native probes in
-user-owned directories. Source `scripts/target-config.sh` to inspect
-`QFUSE_INSTALL_PREFIX` and the other configurable paths. The installed binaries
-run on QNX; the static library and pkg-config metadata are for cross-compilation.
-See [build and deployment](docs/guide/build.md) for native Linux and the optional
-Mac/container arrangement.
+It reports which FUSE API the project uses, which callbacks QFuse will and will
+not call, which libfuse functions and mount options it relies on, and where its
+per-platform code is, before anything is compiled. Then follow the
+[codelab](docs/guide/codelab.md) or the [porting guide](docs/guide/porting.md).
+In the three ports here the work was in the operating-system code (byte order,
+a directory flag), never in the FUSE code.
 
-For a first build without SSHFS or the local lab, follow the
-[independent reproduction guide](docs/guide/reproduce.md): build, mount hello,
-read its file, and stop it using your own SDK and target.
+## How it works
+
+```mermaid
+flowchart LR
+    C[QNX applications] -->|Native messages| D[Data dispatch]
+    D --> F[Existing FUSE callbacks]
+    F --> S[SFTP server or backing filesystem]
+    M[qfuse-mount] -->|Separate native channel| A[Status and lifecycle control]
+    U[Kernel unblock handling] --> D
+```
+
+Each filesystem links against `libfuse3.a` and becomes its own resource
+manager. Connect and I/O messages map to its callbacks, with the caller's
+identity taken from the kernel for every permission check. Callbacks on
+different files can overlap; a per-file lock orders work on one file, and
+queued path leases order namespace changes such as rename. A cancel monitor
+releases a waiting client even when every worker is inside third-party code.
+`qfuse-mount` starts, inspects, stops and optionally supervises a filesystem
+over a channel that does not go through the mount.
+[Architecture](docs/guide/architecture.md) has the detail.
+
+<details>
+<summary><b>Where the QNX-specific code is</b></summary>
+
+- [`src/qnx_backend.c`](src/qnx_backend.c): `resmgr_attach()` registration and
+  the connect/I/O handlers that turn native QNX messages into FUSE callbacks,
+  using `iofunc_client_info_ext()` for kernel-authenticated caller identity.
+- [`src/qnx_requests.inc`](src/qnx_requests.inc) and
+  [`src/qnx_pool.inc`](src/qnx_pool.inc): the `thread_pool_create()` dispatcher,
+  unblock handling through `MsgInfo()`/`_NTO_MI_UNBLOCK_REQ` and `MsgError()`,
+  admission limits and the cancel monitor.
+- [`src/qnx_admin.inc`](src/qnx_admin.inc) and [`src/mount.c`](src/mount.c): the
+  separate management channel (`ChannelCreate()`, `ConnectClientInfoExt()`) and
+  the `qfuse-mount` launcher, which uses `TimerTimeout()` for bounded requests.
+- [`integration/qnx-ports/qfuse`](integration/qnx-ports/qfuse): the build recipe
+  in QNX `recurse.mk`/`common.mk` form.
+- [`tests/`](tests): native tests that run on the target, using kernel
+  timeouts, high-resolution timers, client priorities and procfs thread states.
+- [`docs/proof/`](docs/proof): transcripts from QNX 8.0 guests, including
+  `pidin info` output and the build-source manifest.
+
+</details>
+
+## Documentation
+
+| Guide | What it covers |
+| --- | --- |
+| [Codelab](docs/guide/codelab.md) | Port the exFAT driver step by step, then kill it and watch it come back |
+| [Usage](docs/guide/usage.md) | `qfuse-mount` start, status, stop, restart and the check before restart |
+| [Build and deployment](docs/guide/build.md) | Every build target, the files produced and how to deploy them |
+| [Supported profile](docs/guide/profile.md) | Exactly which callbacks, options and behaviours are provided, and which are not |
+| [Porting guide](docs/guide/porting.md) | Evaluating and adapting another FUSE filesystem |
+| [Architecture](docs/guide/architecture.md) | Locking, ownership, limits and failure behaviour |
+| [Verification](docs/guide/verification.md) | Every test, what it showed, what it did not, and the failing run before each fix |
+| [Security](docs/guide/security.md) | Running SSHFS under a dedicated non-root user with a QNX security policy |
+| [Live workflow](docs/guide/live-workflow.md) | Build on a laptop, run from the mount on QNX |
+| [Measurement](docs/guide/measurement.md) | Small-file cost over SSHFS, method and raw results |
+| [Background](docs/guide/background.md) | Where this fits beside NFS and QNX's own tools, and prior art |
+| [How AI was used](docs/guide/ai-workflow.md) | The working rules, and two rounds of hostile review whose every claim had to survive the target |
 
 ## What is verified
+
+All of it runs natively on QNX 8.0 guests for x86_64 and aarch64le, and every
+fix has a recorded run that fails on the build before it.
+[Verification and evidence](docs/guide/verification.md) separates native
+execution from host-only checks and lists the exact qualifications.
+
+<details>
+<summary><b>The list</b></summary>
 
 - SSHFS reads and writes over authenticated SFTP, with host-key rejection and
   persistence after remount.
@@ -217,112 +227,81 @@ read its file, and stop it using your own SDK and target.
 - Saturation tests fill the admitted request budget and check timeout handling,
   and that killed clients still exit and the mount still answers while it is full.
 - Clean-clone rebuilds in separate Ubuntu userlands on the same owner's host.
-  Independent developer reproduction is [requested separately](https://github.com/gowtham0992/qfuse/issues/1).
 
-[Verification and evidence](docs/guide/verification.md) distinguishes native
-execution from host-only checks and lists the exact qualifications.
+</details>
 
-## Measured small-file cost
+## Status and scope
 
-Over 5,000 synthetic 97-byte files in a four-CPU ARM QNX QEMU/loopback lab:
+QFuse is **experimental**. Know these before you rely on it:
 
-| Operation | Native | SSHFS |
-| --- | ---: | ---: |
-| `ls -lR` | 0.5–0.6 s | 23.9–24.6 s |
-| `lstat` every file | 1.3 s | 39.3–44.2 s (was 79.1–79.6 s) |
-| Open, read and verify every file | 2.6–3.0 s | 84.1–95.5 s |
+- **A tested subset.** The FUSE 3 high-level API (version 31), with mounts
+  managed by root. No low-level API, extended attributes, advisory locking or
+  writable shared mmap. The [supported profile](docs/guide/profile.md) is exact.
+- **Emulator only.** Verified on QNX 8.0 x86_64 and aarch64le in QEMU with four
+  processors. No physical board or storage medium has been tested.
+- **No timing guarantee.** The timing figures are medians on an emulator. No
+  hard-real-time or safety claim is made, and a FUSE filesystem is not a
+  replacement for a qualified QNX filesystem in a production system.
+- **Small files over SSHFS are slow.** Listing 5,000 small files took about
+  24 s over SSHFS against 0.6 s natively in the lab, because the profile caches
+  no attributes. [Method and raw results](docs/guide/measurement.md).
+- **One author so far.** Everything here was run by the author. If you have a
+  QNX 8.0 target, a report in
+  [issue #1](https://github.com/gowtham0992/qfuse/issues/1) of what happened
+  when you tried it would be the most useful contribution there is.
 
-Ranges are two interleaved runs on the current build; the `lstat` comparison is
-against two runs of the previous build in between them. Small files are
-expensive over SSHFS: every path lookup checks each parent directory over the
-network, because the profile disables attribute caching. These are lab samples
-with unflushed caches, a Mac-backed SFTP share and no physical network, not a
-hardware benchmark or NFS comparison.
-[Method, environment and raw results](docs/guide/measurement.md).
+## Where it fits
 
-## How it works
+Developers arriving at QNX know Linux tools, and several everyday ones are FUSE
+filesystems. The filesystems described in QNX 8.0's
+[System Architecture guide](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.sys_arch/topic/fsys.html)
+do not include exFAT, and its
+[discontinuation notice](https://www.qnx.com/developers/docs/relnotes8.0/com.qnx.doc.discontinuation_notice/topic/networking.html)
+removes `fs-cifs` and Qnet. QFuse does not replace those services: SSHFS reaches
+a server through authorized SSH with key authentication and a pinned host key,
+and the exFAT driver reads and writes volumes that macOS also accepts. QNX's
+[NFS client](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.user_guide/topic/fsystems_NFS.html)
+and [VS Code Toolkit](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.qnxtoolkit.user_guide/topic/launching_an_application.html)
+still serve established sharing and deployment workflows.
+[Background](docs/guide/background.md) has the context and the limits of the
+demand evidence.
 
-Each filesystem links against `libfuse3.a`. Native QNX connect/I/O messages map
-to its callbacks, with authenticated caller identities and permission checks.
-The dispatcher permits callbacks on different files to overlap. Tests hold one
-callback while unrelated requests complete and exercise four-CPU scheduling;
-they do not assert simultaneous callback execution on distinct CPUs. A per-file operation lock
-serializes open, stat and I/O on that file. Short state critical sections protect
-SDK attributes and namespace bookkeeping. Queued path leases protect namespace
-transactions, including atomic source/destination reservation for rename. The
-dispatcher releases state locks around foreign callbacks. Deferred release runs outside the request's reply lifetime.
+**Prior art.** The
+[QNX Community FUSE Project](https://community.qnx.com/sf/projects/qnx_community_fuse_project/),
+created in 2009, already described mapping FUSE onto QNX resource managers and
+used the name `qfuse`, with libfuse 2.7.4 on QNX 6.3.2. This repository is an
+independent implementation for QNX 8.0 and FUSE 3. It is not a continuation of
+that source tree or an official QNX product: the idea and the name have
+precedent, and the implementation, supported subset, interruption handling,
+lifecycle tools and verification are the work presented here.
 
-```mermaid
-flowchart LR
-    C[QNX applications] -->|Native messages| D[Data dispatch]
-    D --> F[Existing FUSE callbacks]
-    F --> S[SFTP server or backing filesystem]
-    M[qfuse-mount] -->|Separate native channel| A[Status and lifecycle control]
-    U[Kernel unblock handling] --> D
-```
+## Upstream
 
-The data dispatch, cancellation monitor, deferred cleanup and administration
-channel belong to the filesystem process. There is no shared QFuse daemon or
-additional FUSE kernel module. [Architecture](docs/guide/architecture.md) explains
-locking, ownership, limits and failure behavior.
-
-## Where the QNX-specific code is
-
-- [`src/qnx_backend.c`](src/qnx_backend.c): `resmgr_attach()` registration and
-  the connect/I/O handlers that turn native QNX messages into FUSE callbacks,
-  using `iofunc_client_info_ext()` for kernel-authenticated caller identity.
-- [`src/qnx_requests.inc`](src/qnx_requests.inc) and
-  [`src/qnx_pool.inc`](src/qnx_pool.inc): the `thread_pool_create()` dispatcher,
-  unblock handling through `MsgInfo()`/`_NTO_MI_UNBLOCK_REQ` and `MsgError()`,
-  admission limits and the cancel monitor.
-- [`src/qnx_admin.inc`](src/qnx_admin.inc) and [`src/mount.c`](src/mount.c): the
-  separate management channel (`ChannelCreate()`, `ConnectClientInfoExt()`) and
-  the `qfuse-mount` launcher, which uses `TimerTimeout()` for bounded requests.
-- [`integration/qnx-ports/qfuse`](integration/qnx-ports/qfuse): the build recipe
-  in QNX `recurse.mk`/`common.mk` form.
-- [`tests/`](tests): native tests that run on the target, using kernel
-  timeouts, client priorities and procfs thread states.
-- [`docs/proof/`](docs/proof): transcripts from QNX 8.0 guests, including
-  `pidin info` output and the build-source manifest.
-
-## Compatibility and contribution
-
-Upstream projects, fetched by pinned URL and not copied into this repository:
+The ports are pinned to releases and fetched by URL; this repository holds the
+porting layer and build work, not upstream history:
 [libfuse 3.16.2](https://github.com/libfuse/libfuse) (the API being provided,
-its option parser and the hello/passthrough examples),
-[SSHFS 3.7.3](https://github.com/libfuse/sshfs),
-the [exFAT driver 1.4.0](https://github.com/relan/exfat) and
+its option parser and the hello and passthrough examples, which build
+unchanged), [SSHFS 3.7.3](https://github.com/libfuse/sshfs), the
+[exFAT driver 1.4.0](https://github.com/relan/exfat) and
 [bindfs 1.18.4](https://github.com/mpartel/bindfs).
 
-Upstream hello and passthrough sources build unchanged. Passthrough selects the
-explicit optional `qfuse-dirent` adapter for QNX directory-entry conversion.
-SSHFS needs no source change; upstream's current 3.7.7 was built unmodified
-and passes the same checks. The pinned 3.7.3 build carries one optional patch,
-a QNX-specific directory attribute flag for complete SFTP metadata, which lets
-native directory reads batch stats without enabling a positive-TTL permission
-cache.
-The optional bindfs 1.18.4 port mounts a permission-transformed view with the
-directory adapter and one QNX directory-open flag patch.
-The optional exFAT 1.4.0 port needs only a QNX branch in the driver's platform
-header; its FUSE code is unchanged.
-These are tested compatibility baselines, not a claim that every FUSE program
-or mount option works.
+| Change | Offered as | State |
+| --- | --- | --- |
+| exFAT: a QNX branch in its platform header | [relan/exfat#218](https://github.com/relan/exfat/pull/218) | open, not yet reviewed |
+| bindfs: open its source directory with `O_DIRECTORY` | [mpartel/bindfs#187](https://github.com/mpartel/bindfs/pull/187) | open, not yet reviewed |
+| QFuse build recipe for qnx-ports | [qnx-ports/build-files#334](https://github.com/qnx-ports/build-files/pull/334) | open, not yet reviewed |
 
-The two patches that are needed are offered to their projects:
-[relan/exfat#218](https://github.com/relan/exfat/pull/218) and
-[mpartel/bindfs#187](https://github.com/mpartel/bindfs/pull/187). Before
-offering them, each was built and tested on QNX against the project's current
-branch, not only the pinned release
-([upstream-current.txt](docs/proof/upstream-current.txt)). They are open pull
-requests; neither has been reviewed or accepted. A third, for SSHFS, was
-withdrawn once QFuse no longer needed it.
+SSHFS needs no change: upstream's current 3.7.7 was built unmodified and
+passes the same checks. The pinned 3.7.3 build carries one optional patch that
+lets a directory listing answer the `stat` calls that follow it. Before the two
+patches were offered, each was built and tested on QNX against its project's
+current branch ([upstream-current.txt](docs/proof/upstream-current.txt)). These
+are tested baselines, not a claim that every FUSE program or mount option
+works.
 
-The [porting guide](docs/guide/porting.md) explains how to evaluate another
-filesystem. The [qnx-ports recipe](integration/qnx-ports/qfuse) is proposed in
-[upstream PR #334](https://github.com/qnx-ports/build-files/pull/334); acceptance
-is pending. Upstream source is fetched by pinned URL; this repository contains
-the porting layer and build work, not upstream Git history.
+## License
 
-Original QFuse code is MIT. Upstream components retain their own licenses; see
-[THIRD_PARTY.md](THIRD_PARTY.md). Public distributions contain source and build
-instructions, excluding SDKs, licenses, target images, keys and credentials.
+QFuse's own code is [MIT](LICENSE). Upstream components keep their own
+licenses; see [THIRD_PARTY.md](THIRD_PARTY.md). This repository contains source
+and build instructions only: no SDK, licence files, target images, keys or
+credentials.

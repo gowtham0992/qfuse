@@ -1,9 +1,9 @@
-<p align="center">
+<h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/qfuse-logo-dark.svg">
-    <img src="docs/assets/qfuse-logo-light.svg" alt="QFuse: Linux FUSE filesystems, native on QNX 8.0" width="460">
+    <img src="docs/assets/qfuse-logo-light.svg" alt="QFuse" width="460">
   </picture>
-</p>
+</h1>
 
 <p align="center">
   <b>Run filesystems written for Linux's FUSE API on QNX 8.0, as native resource managers.</b><br>
@@ -26,8 +26,6 @@
   <a href="docs/guide/verification.md">Verification</a> ·
   <a href="#status-and-scope">Status</a>
 </p>
-
-# QFuse
 
 On Linux a FUSE filesystem is a process fed by a kernel module. QNX is a
 microkernel: every filesystem is already a process that answers messages.

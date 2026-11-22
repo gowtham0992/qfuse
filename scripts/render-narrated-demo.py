@@ -83,6 +83,10 @@ for s in scenes:
 add('outro', by_scene['outro'], 2.5)
 duration = clock
 print(f'Total duration: {duration:.1f} s')
+# Where each part starts, for captions and descriptions that point into the video.
+for item in timeline:
+    start = int(item['start'])
+    print(f"  {start // 60}:{start % 60:02d}  {item.get('title', item['kind'])}")
 if duration >= 179: raise SystemExit('Narrated video would reach three minutes; shorten the narration')
 
 width, height, fps = 1920, 1080, 15

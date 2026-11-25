@@ -42,9 +42,9 @@ Three filesystems are ported and tested:
 
 | You want to | Filesystem | Change to its source |
 | --- | --- | --- |
-| Read and write exFAT volumes, as used by cameras, Windows and macOS | [exFAT driver 1.4.0](https://github.com/relan/exfat) | 7 lines |
+| Read and write exFAT volumes, as used by cameras, Windows and macOS | [exFAT driver 1.4.0](https://github.com/relan/exfat) | 7 lines, [merged upstream](https://github.com/relan/exfat/pull/218) |
 | Mount a laptop or server folder on the target over SSH | [SSHFS 3.7.3](https://github.com/libfuse/sshfs) | none; an optional 11 lines speed up listings |
-| Present a directory with different permissions | [bindfs 1.18.4](https://github.com/mpartel/bindfs) | 4 lines |
+| Present a directory with different permissions | [bindfs 1.18.4](https://github.com/mpartel/bindfs) | 4 lines, [merged upstream](https://github.com/mpartel/bindfs/pull/187) |
 
 <p align="center">
   <img src="docs/assets/demo-kill-exfat.png" alt="The exFAT driver is killed on QNX; it is checked and served again, and macOS accepts the volume" width="820"><br>
@@ -283,11 +283,16 @@ unchanged), [SSHFS 3.7.3](https://github.com/libfuse/sshfs), the
 [exFAT driver 1.4.0](https://github.com/relan/exfat) and
 [bindfs 1.18.4](https://github.com/mpartel/bindfs).
 
-| Change | Offered as | State |
+| Change | Pull request | State |
 | --- | --- | --- |
-| exFAT: a QNX branch in its platform header | [relan/exfat#218](https://github.com/relan/exfat/pull/218) | open, not yet reviewed |
-| bindfs: open its source directory with `O_DIRECTORY` | [mpartel/bindfs#187](https://github.com/mpartel/bindfs/pull/187) | open, not yet reviewed |
+| exFAT: a QNX branch in its platform header | [relan/exfat#218](https://github.com/relan/exfat/pull/218) | **merged** by the maintainer, 22 Nov 2026 |
+| bindfs: open its source directory with `O_DIRECTORY` | [mpartel/bindfs#187](https://github.com/mpartel/bindfs/pull/187) | **merged** by the maintainer, 22 Nov 2026 |
 | QFuse build recipe for qnx-ports | [qnx-ports/build-files#334](https://github.com/qnx-ports/build-files/pull/334) | open, not yet reviewed |
+
+So the current development branches of the exFAT driver and of bindfs build
+for QNX 8.0 as they are. The ports here are still pinned to the last releases
+(exFAT 1.4.0, bindfs 1.18.4), which predate the merges and so carry the same
+small patches.
 
 SSHFS needs no change: upstream's current 3.7.7 was built unmodified and
 passes the same checks. The pinned 3.7.3 build carries one optional patch that

@@ -128,7 +128,10 @@ the `#else`:
 
 Or apply the same change from this repository, then compile again, and build
 the formatter and the checker while you are there (they do not use FUSE at
-all):
+all). This exact change was later
+[merged into the driver](https://github.com/relan/exfat/pull/218), so a
+checkout of its current development branch needs no patch; the 1.4.0 release
+used here predates it.
 
 ```sh
 patch -p1 < "$QFUSE_REPO/patches/exfat-qnx.patch"
@@ -278,9 +281,10 @@ To clean up the target: `rm -rf /data/card /data/qfuse` (and
    `tests/test_release_order.c` now holds every filesystem to the same rule.
    If the filesystem keeps state on a disk, add a check before restart and
    kill it mid-write, as `tests/test_exfat_crash.c` does.
-8. **Keep the patch small and say so upstream.** Of the three ports in this
-   repository, exFAT needs 7 added lines, bindfs 4, and SSHFS none; each
-   change is offered to its project.
+8. **Keep the patch small and send it upstream.** Of the three ports in this
+   repository, exFAT needed 7 added lines, bindfs 4, and SSHFS none. Both
+   patches were offered to their projects with a note of what was tested, and
+   both were merged within a day.
 
 ## What this does not give you
 

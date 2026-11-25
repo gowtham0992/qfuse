@@ -10,7 +10,8 @@ file being written at each kill) is omitted here and is in new-gates.txt for the
 exFAT: relan/exfat master 1264da3 plus patches/exfat-qnx.patch, built with the project's own
 autotools build (configure --host=<cpu>-unknown-nto-qnx8.0.0, SDK GNU-named compiler driver).
 configure found QFuse as fuse3 through pkg-config (FUSE_USE_VERSION 30).
-Offered as https://github.com/relan/exfat/pull/218
+Offered as https://github.com/relan/exfat/pull/218; merged by the maintainer on 2026-11-22
+(merge commit ddc8a9376e on master, "Add QNX to platform.h.").
 
 == aarch64le exFAT (upstream master 1264da3 + platform.h patch)
 PASS native exFAT: format, mount, write/read across clusters, rename, Unicode and case-insensitive names, truncate, four concurrent clients, persistence across remount, removal, read-only mount
@@ -80,7 +81,8 @@ O_RDONLY | O_DIRECTORY: open -> ok
   fstatat(fd, "qfuse") -> ok
   utimensat(fd, "qfuse") -> ok
 Offered as https://github.com/mpartel/bindfs/pull/187, since changed to add O_DIRECTORY wherever
-it is defined rather than on QNX only. bindfs's own test suite on Linux, with and without that
+it is defined rather than on QNX only. Merged by the maintainer on 2026-11-22 (merge commit
+f650fb0f3e on master). bindfs's own test suite on Linux, with and without that
 change, in a privileged Debian 12 container (the suite stops at the same O_DIRECT test case
 both times, so the cases after it did not run in either):
 

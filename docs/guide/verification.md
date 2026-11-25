@@ -485,8 +485,9 @@ upstream, each was checked against the project's current branch
   which adds the flag wherever it is defined rather than on QNX only; bindfs's
   own test suite on Linux gives the same result with and without it.
 
-The two that remain are open pull requests. Neither has been reviewed or
-accepted.
+Both were merged by their maintainers on 22 November 2026, so the exFAT
+driver's and bindfs's development branches now build for QNX 8.0 without a
+patch. The pinned releases used here predate the merges.
 
 ## Real-time foundation
 

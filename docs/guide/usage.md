@@ -127,6 +127,29 @@ leaves a mount down. `libslog2` is loaded at run time, so a filesystem still
 links with `-lfuse3` alone; on a target without `slogger2` the log is simply
 absent.
 
+## Spend fewer round trips on attributes
+
+By default QFuse keeps no attributes: every `stat`, every `open` and every
+directory on the way to a file asks the filesystem again. That is exact, and
+over SSH it is slow. `--cache` keeps attributes for a number of seconds:
+
+```sh
+qfuse-mount sshfs --cache 5 -F /root/.ssh/laptop_config developer@laptop:/build-output /data/laptop
+```
+
+Any other filesystem takes the standard FUSE options instead, for example
+`-o attr_timeout=5,entry_timeout=5` on its own command line.
+
+Everything you change through the mount is visible at once, because any such
+change empties the cache. What can be late, by at most the timeout, is a
+change made on the other side: a file the laptop rebuilt, or one it deleted.
+For a build folder that the laptop keeps writing, keep the timeout short or
+leave the cache off. In the lab, with 5,000 small files over SSHFS, a 5 second
+cache answered 75% of attribute requests itself, made a loop of `lstat` calls
+2.5 times faster and a loop that opens and reads every file 28% faster; it
+did not change the time of a first directory listing
+([measurements](measurement.md)).
+
 ## Restart a filesystem that dies
 
 A filesystem here is one ordinary process. If it crashes or is killed, the

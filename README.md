@@ -229,6 +229,8 @@ execution from host-only checks and lists the exact qualifications.
   stalled callback; lower priorities wait as before.
 - Mounts, deadline replies, crashes, check verdicts and restarts are written to the
   QNX system log (`slog2info -b qfuse`).
+- An optional attribute cache (`attr_timeout`, `entry_timeout`): changes through the
+  mount are seen at once, changes behind it after the timeout.
 - Held-callback tests cover unrelated directory access, priority-50 clients,
   signal/kernel-timeout interruption, descriptor close/exit and late replies.
 - Saturation tests fill the admitted request budget and check timeout handling,
@@ -250,8 +252,10 @@ QFuse is **experimental**. Know these before you rely on it:
   hard-real-time or safety claim is made, and a FUSE filesystem is not a
   replacement for a qualified QNX filesystem in a production system.
 - **Small files over SSHFS are slow.** Listing 5,000 small files took about
-  24 s over SSHFS against 0.6 s natively in the lab, because the profile caches
-  no attributes. [Method and raw results](docs/guide/measurement.md).
+  22 s over SSHFS against 0.6 s natively in the lab. The optional attribute
+  cache (`--cache`) made repeated `lstat` 2.5 times faster and reading every
+  file 28% faster, but does not speed up a first listing.
+  [Method and raw results](docs/guide/measurement.md).
 - **One author so far.** Everything here was run by the author. If you have a
   QNX 8.0 target, a report in
   [issue #1](https://github.com/gowtham0992/qfuse/issues/1) of what happened

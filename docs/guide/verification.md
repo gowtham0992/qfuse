@@ -601,6 +601,29 @@ verdict, the restart with its duration, and the requested stop. All six are
 present on both guests; the lines are in the same
 [proof file](../proof/deadline-and-events.txt).
 
+## Attribute cache
+
+`test-cache` mounts the upstream passthrough example over a native directory,
+so it can change a file behind the mount's back as well as through it.
+
+1. Without the option, a file grown behind the mount is reported at its new
+   size at once.
+2. With `-o attr_timeout=2,entry_timeout=2`, the same change is not seen at
+   once, which shows the cache is in use, and is seen after 2.3 s. So is a
+   file removed behind the mount.
+3. Every change made through the mount is seen at once: write, truncate,
+   chmod, rename, unlink, create, mkdir and rmdir.
+4. A name that did not exist is not remembered: created natively, it appears
+   at once.
+
+On the previous build the mount with these options is refused, so the test
+fails at its first verdict. Seven verdicts pass on both guests; the runs and
+the SSHFS measurement are in
+[attribute-cache.txt](../proof/attribute-cache.txt). A getattr that overlaps a
+change is never kept: one counter for the whole mount advances before and
+after every changing callback, and a result is kept only if the counter did
+not move while it was fetched.
+
 ## exFAT
 
 `test-exfat` formats a 32 MiB image on the target with the ported `mkexfatfs`,

@@ -1,0 +1,101 @@
+Attribute cache (-o attr_timeout=N,entry_timeout=N; qfuse-mount sshfs --cache N)
+Recorded 2026-11-27 on the QNX 8.0.0 guests (aarch64le and x86_64, QEMU, 4 CPUs).
+
+1. tests/test_cache.c on the build BEFORE the change (commit 50d7607)
+-------------------------------------------------------------------------------
+--- ARM
+INFO no cache: a file grown behind the mount from 10 to 20 bytes is reported as 20 at once
+FAIL a mount with -o attr_timeout=2,entry_timeout=2 starts
+--- x86
+INFO no cache: a file grown behind the mount from 10 to 20 bytes is reported as 20 at once
+FAIL a mount with -o attr_timeout=2,entry_timeout=2 starts
+
+2. The same test AFTER the change
+-------------------------------------------------------------------------------
+--- ARM
+INFO no cache: a file grown behind the mount from 10 to 20 bytes is reported as 20 at once
+PASS a mount with -o attr_timeout=2,entry_timeout=2 starts
+INFO 2 s cache: a file grown behind the mount from 20 to 30 bytes is reported as 20 at once and 30 after 2.3 s; a file removed behind it is still there at once and gone after 2.3 s
+INFO through the mount: after appending 5 bytes the size is 35, after truncate to 3 it is 3, after chmod the mode is 600
+INFO 2000 lstat calls of 200 files: 3819 ms without the cache, 2100 ms with it (not judged; the filesystem here is local)
+PASS without the option a change behind the mount is seen at once
+PASS with it, a change behind the mount is not seen at once: the cache is in use
+PASS and is seen once the timeout has passed
+PASS write, truncate and chmod through the mount are seen at once
+PASS so are rename and unlink
+PASS so are create, mkdir and rmdir
+PASS a name that did not exist is not remembered
+--- x86
+INFO no cache: a file grown behind the mount from 10 to 20 bytes is reported as 20 at once
+PASS a mount with -o attr_timeout=2,entry_timeout=2 starts
+INFO 2 s cache: a file grown behind the mount from 20 to 30 bytes is reported as 20 at once and 30 after 2.3 s; a file removed behind it is still there at once and gone after 2.3 s
+INFO through the mount: after appending 5 bytes the size is 35, after truncate to 3 it is 3, after chmod the mode is 600
+INFO 2000 lstat calls of 200 files: 2515 ms without the cache, 1348 ms with it (not judged; the filesystem here is local)
+PASS without the option a change behind the mount is seen at once
+PASS with it, a change behind the mount is not seen at once: the cache is in use
+PASS and is seen once the timeout has passed
+PASS write, truncate and chmod through the mount are seen at once
+PASS so are rename and unlink
+PASS so are create, mkdir and rmdir
+PASS a name that did not exist is not remembered
+
+3. SSHFS, 5,000 files in 10 directories, examples/measure_share.c, ARM guest, one run each
+-------------------------------------------------------------------------------
+Server: OpenSSH internal-sftp in the development container; QEMU user networking.
+Emulated guest; compare rows with each other, not with other systems.
+
+--- no cache, then --cache 5 with the first version (any close emptied the cache)
+=== cache none
+Starting background filesystem at /data/qfuse-laptop...
+/data/qfuse-laptop: ready (pid 2572309)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+NATIVE_ROOT=/data/qfuse-measure.GfFw6r
+{"operation":"ls-lR","source":"native","elapsed_ns":519613072}
+{"operation":"ls-lR","source":"sshfs","elapsed_ns":23207119552}
+{"operation":"verified-read-loop","source":"native","files":5000,"bytes":485000,"elapsed_ns":2550269104}
+{"operation":"verified-read-loop","source":"sshfs","files":5000,"bytes":485000,"elapsed_ns":132342175392}
+{"operation":"lstat-loop","source":"native","files":5000,"elapsed_ns":1234660288}
+{"operation":"lstat-loop","source":"sshfs","files":5000,"elapsed_ns":40866188672}
+PASS measured both trees; every file's length, bytes, EOF, close and lstat type/size verified
+Stopped /data/qfuse-laptop
+=== cache 5
+Starting background filesystem at /data/qfuse-laptop...
+/data/qfuse-laptop: ready (pid 2674709)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+NATIVE_ROOT=/data/qfuse-measure.ohVTSe
+{"operation":"ls-lR","source":"native","elapsed_ns":516256032}
+{"operation":"ls-lR","source":"sshfs","elapsed_ns":21502633728}
+{"operation":"verified-read-loop","source":"native","files":5000,"bytes":485000,"elapsed_ns":2478913040}
+{"operation":"verified-read-loop","source":"sshfs","files":5000,"bytes":485000,"elapsed_ns":125929357696}
+{"operation":"lstat-loop","source":"native","files":5000,"elapsed_ns":1168766096}
+{"operation":"lstat-loop","source":"sshfs","files":5000,"elapsed_ns":16601195920}
+PASS measured both trees; every file's length, bytes, EOF, close and lstat type/size verified
+Stopped /data/qfuse-laptop
+Nov 27 20:02:16.733                  qfuse.2674709               events      0  /data/qfuse-laptop: attribute cache on, 5000 ms
+Nov 27 20:05:08.660                  qfuse.2674709               events      0  /data/qfuse-laptop: attribute cache answered 15251 getattr call(s); 25039 went to the filesystem
+
+--- --cache 5 with read-only closes no longer emptying the cache (the version kept)
+build=0
+deploy=0
+8
+Starting background filesystem at /data/qfuse-laptop...
+/data/qfuse-laptop: ready (pid 3076117)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+NATIVE_ROOT=/data/qfuse-measure.HByLnD
+{"operation":"ls-lR","source":"native","elapsed_ns":644452560}
+{"operation":"ls-lR","source":"sshfs","elapsed_ns":22115787776}
+{"operation":"verified-read-loop","source":"native","files":5000,"bytes":485000,"elapsed_ns":2467471184}
+{"operation":"verified-read-loop","source":"sshfs","files":5000,"bytes":485000,"elapsed_ns":95390642688}
+{"operation":"lstat-loop","source":"native","files":5000,"elapsed_ns":1160968560}
+{"operation":"lstat-loop","source":"sshfs","files":5000,"elapsed_ns":16174471168}
+PASS measured both trees; every file's length, bytes, EOF, close and lstat type/size verified
+Stopped /data/qfuse-laptop
+Nov 27 20:09:18.897                  qfuse.3076117               events      0  /data/qfuse-laptop: attribute cache answered 30497 getattr call(s); 10104 went to the filesystem
+
+4. Regression after the change, cache off (the default)
+-------------------------------------------------------------------------------
+run-conformance.sh --full, --namespace, --saturation, --realtime, --ceiling, --deadline,
+--events, --cache, --readonly-sshfs:     ARM 219 PASS, 0 FAIL    x86 219 PASS, 0 FAIL
+exFAT, bindfs and writable SSHFS were not rebuilt and rerun for this change; with the
+cache off its only effect on them is a null check around each changing callback.
+The SSHFS measurement was made on the ARM guest only.

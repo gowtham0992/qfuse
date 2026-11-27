@@ -87,6 +87,7 @@ struct fuse {
     _Atomic int running;
     pthread_t loop_thread;
     int readonly, requested_ino;
+    uint64_t attr_ttl_ns;
 };
 static struct {
     struct qf_session session;
@@ -1223,18 +1224,19 @@ struct fuse *fuse_new_31(struct fuse_args *args, const struct fuse_operations *o
         return NULL;
     }
     struct parsed_options {
-        int mode, permissions, foreground, single, use_ino, allow_other, fresh;
+        int mode, permissions, foreground, single, use_ino, allow_other;
+        double attr, entry, negative;
         char *name, *subtype;
-    } parsed = {.mode = -1};
+    } parsed = {.mode = -1, .attr = -1, .entry = -1};
     const struct fuse_opt options[] = {
         {"ro", offsetof(struct parsed_options, mode), 1},
         {"rw", offsetof(struct parsed_options, mode), 0},
         {"default_permissions", offsetof(struct parsed_options, permissions), 1},
         {"use_ino", offsetof(struct parsed_options, use_ino), 1},
         {"allow_other", offsetof(struct parsed_options, allow_other), 1},
-        {"attr_timeout=0", offsetof(struct parsed_options, fresh), 1},
-        {"entry_timeout=0", offsetof(struct parsed_options, fresh), 1},
-        {"negative_timeout=0", offsetof(struct parsed_options, fresh), 1},
+        {"attr_timeout=%lf", offsetof(struct parsed_options, attr), 0},
+        {"entry_timeout=%lf", offsetof(struct parsed_options, entry), 0},
+        {"negative_timeout=%lf", offsetof(struct parsed_options, negative), 0},
         {"-f", offsetof(struct parsed_options, foreground), 1},
         {"-s", offsetof(struct parsed_options, single), 1},
         {"fsname=%s", offsetof(struct parsed_options, name), 0},
@@ -1255,6 +1257,21 @@ struct fuse *fuse_new_31(struct fuse_args *args, const struct fuse_operations *o
         errno = ENOTSUP;
         return NULL;
     }
+    /* One cache answers both "what are its attributes" and "does it exist",
+     * so it runs for the shorter of the two timeouts; one left out follows the
+     * other, and zero for either turns it off. Names that do not exist are
+     * never remembered. */
+    if (parsed.attr < 0)
+        parsed.attr = parsed.entry;
+    if (parsed.entry < 0)
+        parsed.entry = parsed.attr;
+    double timeout = parsed.attr < parsed.entry ? parsed.attr : parsed.entry;
+    if (parsed.negative != 0 || timeout > 3600) {
+        fputs("QFuse: negative_timeout must be 0, and attr_timeout and entry_timeout at most 3600\n",
+              stderr);
+        errno = ENOTSUP;
+        return NULL;
+    }
     struct fuse *f = calloc(1, sizeof(*f));
     if (!f)
         return NULL;
@@ -1263,6 +1280,7 @@ struct fuse *fuse_new_31(struct fuse_args *args, const struct fuse_operations *o
     atomic_init(&f->session.interrupted, 0);
     f->ops_size = size;
     f->requested_ino = parsed.use_ino;
+    f->attr_ttl_ns = timeout > 0 ? (uint64_t)(timeout * 1e9) : 0;
     f->data = data;
     f->session.owner = f;
     f->readonly =
@@ -1508,6 +1526,15 @@ static int run_loop(struct fuse *f, unsigned workers)
         goto restore;
     }
     if (f->requested_ino) server.session.config.use_ino = 1;
+    if (f->attr_ttl_ns) {
+        status = qf_attr_cache_enable(&server.session, f->attr_ttl_ns);
+        if (status < 0)
+            goto restore;
+        fprintf(stderr, "QFuse: attributes are kept for up to %llu ms unless changed through this mount\n",
+                (unsigned long long)(f->attr_ttl_ns / 1000000ULL));
+        qf_log(SLOG2_INFO, "%s: attribute cache on, %llu ms", f->mountpoint,
+               (unsigned long long)(f->attr_ttl_ns / 1000000ULL));
+    }
     struct qf_request r;
     qf_request_init(&r, &server.session, who);
     struct stat root;

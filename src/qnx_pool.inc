@@ -225,6 +225,11 @@ static int serve_pool(unsigned workers)
     atomic_store(&admin_phase, QFUSE_ADMIN_STOPPING);
     qf_log(SLOG2_INFO, "%s: stopping (signal %d); %u request(s) were answered at the deadline",
            server.owner->mountpoint, e ? 0 : signal_number, deadline_replies);
+    unsigned long cache_hits, cache_misses;
+    qf_attr_cache_counts(&server.session, &cache_hits, &cache_misses);
+    if (cache_hits + cache_misses)
+        qf_log(SLOG2_INFO, "%s: attribute cache answered %lu getattr call(s); %lu went to the filesystem",
+               server.owner->mountpoint, cache_hits, cache_misses);
     atomic_store(&server.stopping, 1);
     int destroyed = thread_pool_destroy(pool);
     int saved = errno;

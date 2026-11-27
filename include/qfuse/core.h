@@ -6,6 +6,7 @@
 #define FUSE_USE_VERSION 31
 #endif
 #include <fuse.h>
+#include <stdint.h>
 
 /* Internal API, separate from upstream fuse.h. */
 
@@ -29,6 +30,8 @@ struct qf_session {
      * the filesystem accepts, and whether it wants attributes with readdir. */
     unsigned max_read, max_write;
     int readdir_plus;
+    /* Optional attribute cache (attr_timeout); see qf_attr_cache_enable(). */
+    struct qf_attr_cache *attr_cache;
     /* Backend-only scheduling hooks; never part of upstream fuse.h ABI. */
     int (*callback_pause)(unsigned *);
     void (*callback_resume)(unsigned);
@@ -48,6 +51,12 @@ int qf_session_start_owned(struct qf_session *, const struct fuse_operations *, 
 /* Stop only after draining all requests; start/stop are not concurrent. */
 void qf_session_stop(struct qf_session *);
 int qf_request_init(struct qf_request *, struct qf_session *, struct qf_identity);
+/* Keep getattr results for TTL_NS nanoseconds. Off unless this is called. Any
+ * changing operation made through the session discards every kept result, so
+ * only changes made behind the filesystem's back can be seen late. */
+int qf_attr_cache_enable(struct qf_session *, uint64_t ttl_ns);
+/* Getattr calls answered from the cache, and calls passed to the filesystem. */
+void qf_attr_cache_counts(struct qf_session *, unsigned long *hits, unsigned long *misses);
 int qf_getattr(struct qf_request *, const char *, struct stat *, struct fuse_file_info *);
 int qf_open(struct qf_request *, const char *, struct fuse_file_info *);
 int qf_read(struct qf_request *, const char *, char *, size_t, off_t, struct fuse_file_info *);

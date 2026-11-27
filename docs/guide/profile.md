@@ -141,8 +141,16 @@ reconnect recovery are outside the supported profile. Linux FUSE caching and
 configuration semantics are not generally emulated. Unknown mount options are
 rejected. Supported compatibility options include `use_ino` (honor nonzero
 callback inode numbers), `allow_other` (native permissions already govern
-access), and exact zero `attr_timeout`, `entry_timeout` and `negative_timeout`
-values (metadata is refreshed). Positive Linux cache TTLs are not implemented.
+access), and `attr_timeout` and `entry_timeout`. Both default to zero: every
+stat, open and path lookup asks the filesystem. A positive value, at most 3600
+seconds, turns on QFuse's attribute cache for the shorter of the two; one left
+out follows the other. Any operation through the mount that can change an
+attribute (create, write, truncate, rename, unlink, mkdir, rmdir, chmod, chown,
+utimens, fsync, and closing a handle that could write) discards everything the
+cache holds, so only a change made behind the filesystem's back, on the SSH
+server for example, can be seen late, and by no more than the timeout. Names
+that do not exist are never remembered: `negative_timeout` must be zero.
+Access times updated by reads are not tracked while the cache is on.
 
 The verified SSHFS profile disables directory cache/readahead and uses synchronous
 readdir. Complete, explicitly flagged FUSE directory attributes can accompany
@@ -151,7 +159,7 @@ every listed child. This metadata belongs to the existing per-open directory
 snapshot; explicit stat/open operations still refresh metadata. Every reply
 checks the current caller's directory search permission before exposing extras.
 Partial type/inode hints fall back to ordinary entries; malformed full-stat hints
-are rejected. Positive cache TTLs remain unsupported. The passthrough example mirrors the backing namespace and does not
+are rejected. The passthrough example mirrors the backing namespace and does not
 confine exports. Out-of-band backing-object replacement has no general identity
 or race guarantee; the live build workflow uses immutable versioned executables
 and atomically replaced relative symlinks.

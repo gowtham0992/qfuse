@@ -35,6 +35,7 @@ case "$mode" in
  --ceiling) bash scripts/target-exec.sh '/data/qfuse/test-ceiling';;
  --deadline) bash scripts/target-exec.sh '/data/qfuse/test-deadline';;
  --events) bash scripts/target-exec.sh '/data/qfuse/test-events';;
+ --cache) bash scripts/target-exec.sh '/data/qfuse/test-cache';;
  --exfat) bash scripts/target-exec.sh '/data/qfuse/test-exfat'
   bash scripts/target-exec.sh '/data/qfuse/test-exfat-crash';;
  --report) bash scripts/target-exec.sh '/data/qfuse/test-operation-report';;
@@ -43,5 +44,5 @@ case "$mode" in
   bash scripts/target-exec.sh 'QFUSE_SSHFS_CONFIG=/data/qfuse/remote_bad_ssh_config /data/qfuse/test-sshfs --expect-connect-failure'
   ;;
  --writable-sshfs) bash scripts/target-exec.sh '/data/qfuse/test-sshfs-write';;
- *) echo 'Usage: run-conformance.sh --local|--full|--stall|--saturation|--namespace|--realtime|--ceiling|--deadline|--events|--report|--exfat|--readonly-sshfs|--writable-sshfs' >&2;exit 2;;
+ *) echo 'Usage: run-conformance.sh --local|--full|--stall|--saturation|--namespace|--realtime|--ceiling|--deadline|--events|--cache|--report|--exfat|--readonly-sshfs|--writable-sshfs' >&2;exit 2;;
 esac

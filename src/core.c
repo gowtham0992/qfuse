@@ -4,8 +4,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static _Thread_local struct fuse_context *current_context;
 
@@ -74,6 +78,7 @@ int qf_session_start(struct qf_session *s, const struct fuse_operations *ops, si
     return qf_session_start_owned(s, ops, size, data, who, NULL);
 }
 
+static void attr_cache_free(struct qf_session *s);
 void qf_session_stop(struct qf_session *s)
 {
     if (!s || !s->ready)
@@ -85,6 +90,7 @@ void qf_session_stop(struct qf_session *s)
         s->ops.destroy(s->private_data);
         current_context = saved;
     }
+    attr_cache_free(s);
 }
 
 int qf_request_init(struct qf_request *r, struct qf_session *s, struct qf_identity who)
@@ -140,6 +146,83 @@ static int validate(struct qf_request *r, const char *path)
         return result;                                                                             \
     } while (0)
 
+/* Attribute cache. One generation counter covers the whole mount: every
+ * operation that can change an attribute advances it before and after its
+ * callback, and a kept result is used only while the counter still has the
+ * value it had before that result's getattr began. A getattr that overlaps a
+ * change is therefore never kept, and no change made through the mount is
+ * ever answered from the cache. */
+#define ATTR_SLOTS 2048
+struct qf_attr_cache {
+    pthread_mutex_t mutex;
+    uint64_t ttl_ns;
+    _Atomic uint64_t generation;
+    _Atomic unsigned long hits, misses;
+    struct {
+        char *path;
+        struct stat st;
+        uint64_t expires, generation;
+    } slot[ATTR_SLOTS];
+};
+static uint64_t attr_now(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000ULL + (uint64_t)t.tv_nsec;
+}
+static unsigned attr_slot(const char *path)
+{
+    unsigned hash = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)path; *p; p++)
+        hash = (hash ^ *p) * 16777619u;
+    return hash % ATTR_SLOTS;
+}
+int qf_attr_cache_enable(struct qf_session *s, uint64_t ttl_ns)
+{
+    if (!s || !ttl_ns || s->attr_cache)
+        return -EINVAL;
+    struct qf_attr_cache *c = calloc(1, sizeof(*c));
+    if (!c)
+        return -ENOMEM;
+    if (pthread_mutex_init(&c->mutex, NULL)) {
+        free(c);
+        return -ENOMEM;
+    }
+    c->ttl_ns = ttl_ns;
+    s->attr_cache = c;
+    return 0;
+}
+void qf_attr_cache_counts(struct qf_session *s, unsigned long *hits, unsigned long *misses)
+{
+    *hits = s && s->attr_cache ? atomic_load(&s->attr_cache->hits) : 0;
+    *misses = s && s->attr_cache ? atomic_load(&s->attr_cache->misses) : 0;
+}
+static void attr_changed(struct qf_session *s)
+{
+    if (s->attr_cache)
+        atomic_fetch_add(&s->attr_cache->generation, 1);
+}
+static void attr_cache_free(struct qf_session *s)
+{
+    struct qf_attr_cache *c = s->attr_cache;
+    if (!c)
+        return;
+    s->attr_cache = NULL;
+    for (unsigned i = 0; i < ATTR_SLOTS; i++)
+        free(c->slot[i].path);
+    pthread_mutex_destroy(&c->mutex);
+    free(c);
+}
+/* A callback that can change what getattr reports. */
+#define CALL_CHANGING(r, expression)                                                               \
+    do {                                                                                           \
+        int result;                                                                                \
+        attr_changed((r)->session);                                                                \
+        INVOKE(r, expression, result);                                                             \
+        attr_changed((r)->session);                                                                \
+        return result;                                                                             \
+    } while (0)
+
 int qf_getattr(struct qf_request *r, const char *path, struct stat *st, struct fuse_file_info *fi)
 {
     int error = validate(r, path);
@@ -149,8 +232,43 @@ int qf_getattr(struct qf_request *r, const char *path, struct stat *st, struct f
         return -EINVAL;
     if (!r->session->ops.getattr)
         return -ENOSYS;
+    struct qf_attr_cache *c = r->session->attr_cache;
+    unsigned index = 0;
+    uint64_t generation = 0;
+    if (c) {
+        index = attr_slot(path);
+        generation = atomic_load(&c->generation);
+        /* A request that names an open handle is always passed on. */
+        if (!fi) {
+            pthread_mutex_lock(&c->mutex);
+            int hit = c->slot[index].path && c->slot[index].generation == generation &&
+                      attr_now() < c->slot[index].expires && !strcmp(c->slot[index].path, path);
+            if (hit)
+                *st = c->slot[index].st;
+            pthread_mutex_unlock(&c->mutex);
+            if (hit) {
+                atomic_fetch_add(&c->hits, 1);
+                return 0;
+            }
+        }
+        atomic_fetch_add(&c->misses, 1);
+    }
     memset(st, 0, sizeof(*st));
-    CALL(r, r->session->ops.getattr(path, st, fi));
+    int result;
+    INVOKE(r, r->session->ops.getattr(path, st, fi), result);
+    if (c && !result && atomic_load(&c->generation) == generation) {
+        char *copy = strdup(path);
+        if (copy) {
+            pthread_mutex_lock(&c->mutex);
+            free(c->slot[index].path);
+            c->slot[index].path = copy;
+            c->slot[index].st = *st;
+            c->slot[index].generation = generation;
+            c->slot[index].expires = attr_now() + c->ttl_ns;
+            pthread_mutex_unlock(&c->mutex);
+        }
+    }
+    return result;
 }
 
 int qf_open(struct qf_request *r, const char *path, struct fuse_file_info *fi)
@@ -208,7 +326,10 @@ int qf_release(struct qf_request *r, const char *path, struct fuse_file_info *fi
         return -EINVAL;
     if (!r->session->ops.release)
         return 0;
-    CALL(r, r->session->ops.release(path, fi));
+    /* Closing a handle that could not write changes no attribute. */
+    if ((fi->flags & O_ACCMODE) == O_RDONLY)
+        CALL(r, r->session->ops.release(path, fi));
+    CALL_CHANGING(r, r->session->ops.release(path, fi));
 }
 
 int qf_opendir(struct qf_request *r, const char *path, struct fuse_file_info *fi)
@@ -243,13 +364,15 @@ int qf_create(struct qf_request *r, const char *p, mode_t mode, struct fuse_file
     if (!fi)
         return -EINVAL;
     if (r->session->ops.create)
-        CALL(r, r->session->ops.create(p, mode, fi));
+        CALL_CHANGING(r, r->session->ops.create(p, mode, fi));
     /* A filesystem without create is given mknod and then open, which is what
      * the Linux kernel falls back to. The open is of a file that now exists. */
     if (!r->session->ops.mknod)
         return -ENOSYS;
     int made;
+    attr_changed(r->session);
     INVOKE(r, r->session->ops.mknod(p, S_IFREG | mode, 0), made);
+    attr_changed(r->session);
     if (made < 0 || !r->session->ops.open)
         return made;
     int asked = fi->flags;
@@ -274,7 +397,9 @@ int qf_write(struct qf_request *r, const char *p, const char *buf, size_t size, 
     if (!size)
         return 0;
     int n;
+    attr_changed(r->session);
     INVOKE(r, r->session->ops.write(p, buf, size, off, fi), n);
+    attr_changed(r->session);
     return n > 0 && (size_t)n > size ? -EIO : n;
 }
 #define VALIDATE_OP(name)                                                                          \
@@ -288,22 +413,22 @@ int qf_truncate(struct qf_request *r, const char *p, off_t size, struct fuse_fil
     VALIDATE_OP(truncate);
     if (size < 0)
         return -EINVAL;
-    CALL(r, r->session->ops.truncate(p, size, fi));
+    CALL_CHANGING(r, r->session->ops.truncate(p, size, fi));
 }
 int qf_mkdir(struct qf_request *r, const char *p, mode_t mode)
 {
     VALIDATE_OP(mkdir);
-    CALL(r, r->session->ops.mkdir(p, mode));
+    CALL_CHANGING(r, r->session->ops.mkdir(p, mode));
 }
 int qf_unlink(struct qf_request *r, const char *p)
 {
     VALIDATE_OP(unlink);
-    CALL(r, r->session->ops.unlink(p));
+    CALL_CHANGING(r, r->session->ops.unlink(p));
 }
 int qf_rmdir(struct qf_request *r, const char *p)
 {
     VALIDATE_OP(rmdir);
-    CALL(r, r->session->ops.rmdir(p));
+    CALL_CHANGING(r, r->session->ops.rmdir(p));
 }
 int qf_rename(struct qf_request *r, const char *p, const char *to)
 {
@@ -311,7 +436,7 @@ int qf_rename(struct qf_request *r, const char *p, const char *to)
     e = validate(r, to);
     if (e)
         return e;
-    CALL(r, r->session->ops.rename(p, to, 0));
+    CALL_CHANGING(r, r->session->ops.rename(p, to, 0));
 }
 int qf_symlink(struct qf_request *r, const char *target, const char *p)
 {
@@ -320,7 +445,7 @@ int qf_symlink(struct qf_request *r, const char *target, const char *p)
         return -EINVAL;
     if (strnlen(target, 4097) > 4096)
         return -ENAMETOOLONG;
-    CALL(r, r->session->ops.symlink(target, p));
+    CALL_CHANGING(r, r->session->ops.symlink(target, p));
 }
 int qf_readlink(struct qf_request *r, const char *p, char *buf, size_t size)
 {
@@ -335,12 +460,12 @@ int qf_readlink(struct qf_request *r, const char *p, char *buf, size_t size)
 int qf_chmod(struct qf_request *r, const char *p, mode_t mode, struct fuse_file_info *fi)
 {
     VALIDATE_OP(chmod);
-    CALL(r, r->session->ops.chmod(p, mode, fi));
+    CALL_CHANGING(r, r->session->ops.chmod(p, mode, fi));
 }
 int qf_chown(struct qf_request *r, const char *p, uid_t uid, gid_t gid, struct fuse_file_info *fi)
 {
     VALIDATE_OP(chown);
-    CALL(r, r->session->ops.chown(p, uid, gid, fi));
+    CALL_CHANGING(r, r->session->ops.chown(p, uid, gid, fi));
 }
 int qf_utimens(struct qf_request *r, const char *p, const struct timespec ts[2],
                struct fuse_file_info *fi)
@@ -348,7 +473,7 @@ int qf_utimens(struct qf_request *r, const char *p, const struct timespec ts[2],
     VALIDATE_OP(utimens);
     if (!ts)
         return -EINVAL;
-    CALL(r, r->session->ops.utimens(p, ts, fi));
+    CALL_CHANGING(r, r->session->ops.utimens(p, ts, fi));
 }
 int qf_statfs(struct qf_request *r, const char *p, struct statvfs *st)
 {
@@ -363,7 +488,7 @@ int qf_fsync(struct qf_request *r, const char *p, int data, struct fuse_file_inf
     VALIDATE_OP(fsync);
     if (!fi)
         return -EINVAL;
-    CALL(r, r->session->ops.fsync(p, data, fi));
+    CALL_CHANGING(r, r->session->ops.fsync(p, data, fi));
 }
 int qf_flush(struct qf_request *r, const char *p, struct fuse_file_info *fi)
 {
@@ -374,5 +499,8 @@ int qf_flush(struct qf_request *r, const char *p, struct fuse_file_info *fi)
         return -EINVAL;
     if (!r->session->ops.flush)
         return 0;
-    CALL(r, r->session->ops.flush(p, fi));
+    /* Closing a handle that could not write changes no attribute. */
+    if ((fi->flags & O_ACCMODE) == O_RDONLY)
+        CALL(r, r->session->ops.flush(p, fi));
+    CALL_CHANGING(r, r->session->ops.flush(p, fi));
 }

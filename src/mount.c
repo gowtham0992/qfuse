@@ -861,6 +861,13 @@ static int priority_ceiling(const char *text)
         return 0;
     return !setenv("QFUSE_MAX_PRIORITY", text, 1);
 }
+/* Whole seconds from 1 to 3600. */
+static int cache_seconds(const char *text)
+{
+    char *end;
+    long value = strtol(text, &end, 10);
+    return *text && !*end && value >= 1 && value <= 3600;
+}
 static int client_deadline(const char *text)
 {
     char *end;
@@ -874,14 +881,16 @@ static int client_deadline(const char *text)
 }
 static void usage(void)
 {
-    fputs("Usage:\n  qfuse-mount sshfs [--max-priority P] [--deadline P:MS] [--restart] [-F config] [--rw] REMOTE MOUNT\n"
+    fputs("Usage:\n  qfuse-mount sshfs [--max-priority P] [--deadline P:MS] [--cache S] [--restart]\n"
+          "      [-F config] [--rw] REMOTE MOUNT\n"
           "  qfuse-mount start [--max-priority P] [--deadline P:MS] [--restart [--check COMMAND]]\n"
           "      MOUNT -- PROGRAM ARG...\n"
           "  qfuse-mount status MOUNT\n  qfuse-mount stop [--force] MOUNT\n"
           "--restart keeps a supervisor that starts the filesystem again after an abnormal exit.\n"
           "--check runs COMMAND with sh before each restart; if it fails, the mount stays down.\n"
           "--max-priority runs the filesystem's callbacks at the client's priority, but never above P.\n"
-          "--deadline answers clients at priority P or above with ETIMEDOUT after MS milliseconds.\n",
+          "--deadline answers clients at priority P or above with ETIMEDOUT after MS milliseconds.\n"
+          "--cache keeps file attributes for S seconds unless they are changed through the mount.\n",
           stderr);
 }
 int main(int argc, char **argv)
@@ -941,7 +950,7 @@ int main(int argc, char **argv)
                        : start_mount(argv[at], &argv[at + 2], 20);
     }
     if (!strcmp(argv[1], "sshfs")) {
-        const char *config = NULL;
+        const char *config = NULL, *cache = NULL;
         int rw = 0, restart = 0, i = 2;
         while (i < argc && argv[i][0] == '-') {
             if (!strcmp(argv[i], "--rw")) {
@@ -955,6 +964,9 @@ int main(int argc, char **argv)
                 i += 2;
             } else if (!strcmp(argv[i], "--deadline") && i + 1 < argc &&
                        client_deadline(argv[i + 1])) {
+                i += 2;
+            } else if (!strcmp(argv[i], "--cache") && i + 1 < argc && cache_seconds(argv[i + 1])) {
+                cache = argv[i + 1];
                 i += 2;
             } else if (!strcmp(argv[i], "-F") && i + 1 < argc) {
                 config = argv[i + 1];
@@ -989,9 +1001,14 @@ int main(int argc, char **argv)
             command[n++] = "-F";
             command[n++] = (char *)config;
         }
+        char options[128];
+        snprintf(options, sizeof(options), "%s,dir_cache=no,no_readahead,sync_readdir",
+                 rw ? "rw" : "ro");
+        if (cache)
+            snprintf(options + strlen(options), sizeof(options) - strlen(options),
+                     ",attr_timeout=%s,entry_timeout=%s", cache, cache);
         command[n++] = "-o";
-        command[n++] = rw ? "rw,dir_cache=no,no_readahead,sync_readdir"
-                          : "ro,dir_cache=no,no_readahead,sync_readdir";
+        command[n++] = options;
         command[n] = NULL;
         return restart ? start_supervised(argv[i + 1], command, 20, NULL)
                        : start_mount(argv[i + 1], command, 20);

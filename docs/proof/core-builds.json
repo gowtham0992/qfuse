@@ -4,39 +4,39 @@
       "include/qfuse/admin.h": "380029b6768a61da87c4777e4963d329f0d7544d1dd64c9f02b0b777ee48889a",
       "include/qfuse/compat/dirent.h": "3e6bb29c83ffe75e6094e3af90000223e3189be4e750a618e20c01aba98676a9",
       "include/qfuse/control.h": "92e2189959e1dcebe7c057f1dd8b714dbba9ea4b8d7cf60633f95748d0e59f49",
-      "include/qfuse/core.h": "489b4c4d48c4b31a4613b36ea7c35bcc61a177c97c3175bdcfa6ace2aa6a7be2",
-      "src/core.c": "0b32821c390769a66e8449090f0f74c4439aae62cf6f496b0197945b746e56a3",
-      "src/mount.c": "d3897dc532638e8e4200facba128935d544277acd55dbc3d75e64df6100ae005",
+      "include/qfuse/core.h": "08607bbefb817c23966a7dde78888aa49d27b0531f80c3428609f882c15d6394",
+      "src/core.c": "8149b4beaf60ab2ab76d496eaf2e6db38b50aa487a1fbdc91c830929feb6e275",
+      "src/mount.c": "76ad353abc25471dae6b93e02537f13d11f34f9c350329bba69f4bf89d5b4e6a",
       "src/path_gate.inc": "fbe79ed19b5b2aac45195dfce4efb2706cc32f0a7e8dbdb24cca55c04aea7df4",
       "src/qnx_admin.inc": "2f88f14cd8dc9969c1497d69f77c8ca994d2939d94a8e621acf63f197e850531",
-      "src/qnx_backend.c": "37cc518cd6d4ad49dabff860631c834afa4ebb057a49d131455c6fd5be7f0671",
+      "src/qnx_backend.c": "b32833c9198cba9f3a448b49cb64523fed0743f541f438f931094ab2180d34e9",
       "src/qnx_guards.inc": "f9a645056731d15151dd0df2bba39f84024d4bfa7e7d8254afb688d69bad9d4a",
       "src/qnx_mutations.inc": "fb49bcda214533675074eaa3967fab97dba94e772ce3b806f1910db35c896d3b",
-      "src/qnx_pool.inc": "2ba204e499e70cc813506f859af9b0977c7f91181c244376ffaa7f141c5324ab",
+      "src/qnx_pool.inc": "37ca06f34f2342b944d24d680bc24f4ce343f4c9068e52dfa588c7f2fa1090d2",
       "src/qnx_requests.inc": "f0a8cc9b307098e211439e7be1066d741694d9fe4d856f7a68c331f33ba0ca4d",
       "src/slog.inc": "ee874c5f517c9fce72ac6a5b5c40e5dea8e1c4c2f0da8890847bcd4f97858cc0",
       "src/unmount.c": "2329798f8fd56e9820d50d822b3d5628d973b941ef615e2969faf80ad5b6df53"
     },
-    "scope": "Core sources rebuilt for this architecture and matched to the current source tree before the runs recorded in priority-ceiling.txt and deadline-and-events.txt. SDK/runtime and dependencies remain private inputs."
+    "scope": "Core sources rebuilt for this architecture and matched to the current source tree before the runs recorded in attribute-cache.txt. SDK/runtime and dependencies remain private inputs."
   },
   "x86_64": {
     "qfuse_core_sha256": {
       "include/qfuse/admin.h": "380029b6768a61da87c4777e4963d329f0d7544d1dd64c9f02b0b777ee48889a",
       "include/qfuse/compat/dirent.h": "3e6bb29c83ffe75e6094e3af90000223e3189be4e750a618e20c01aba98676a9",
       "include/qfuse/control.h": "92e2189959e1dcebe7c057f1dd8b714dbba9ea4b8d7cf60633f95748d0e59f49",
-      "include/qfuse/core.h": "489b4c4d48c4b31a4613b36ea7c35bcc61a177c97c3175bdcfa6ace2aa6a7be2",
-      "src/core.c": "0b32821c390769a66e8449090f0f74c4439aae62cf6f496b0197945b746e56a3",
-      "src/mount.c": "d3897dc532638e8e4200facba128935d544277acd55dbc3d75e64df6100ae005",
+      "include/qfuse/core.h": "08607bbefb817c23966a7dde78888aa49d27b0531f80c3428609f882c15d6394",
+      "src/core.c": "8149b4beaf60ab2ab76d496eaf2e6db38b50aa487a1fbdc91c830929feb6e275",
+      "src/mount.c": "76ad353abc25471dae6b93e02537f13d11f34f9c350329bba69f4bf89d5b4e6a",
       "src/path_gate.inc": "fbe79ed19b5b2aac45195dfce4efb2706cc32f0a7e8dbdb24cca55c04aea7df4",
       "src/qnx_admin.inc": "2f88f14cd8dc9969c1497d69f77c8ca994d2939d94a8e621acf63f197e850531",
-      "src/qnx_backend.c": "37cc518cd6d4ad49dabff860631c834afa4ebb057a49d131455c6fd5be7f0671",
+      "src/qnx_backend.c": "b32833c9198cba9f3a448b49cb64523fed0743f541f438f931094ab2180d34e9",
       "src/qnx_guards.inc": "f9a645056731d15151dd0df2bba39f84024d4bfa7e7d8254afb688d69bad9d4a",
       "src/qnx_mutations.inc": "fb49bcda214533675074eaa3967fab97dba94e772ce3b806f1910db35c896d3b",
-      "src/qnx_pool.inc": "2ba204e499e70cc813506f859af9b0977c7f91181c244376ffaa7f141c5324ab",
+      "src/qnx_pool.inc": "37ca06f34f2342b944d24d680bc24f4ce343f4c9068e52dfa588c7f2fa1090d2",
       "src/qnx_requests.inc": "f0a8cc9b307098e211439e7be1066d741694d9fe4d856f7a68c331f33ba0ca4d",
       "src/slog.inc": "ee874c5f517c9fce72ac6a5b5c40e5dea8e1c4c2f0da8890847bcd4f97858cc0",
       "src/unmount.c": "2329798f8fd56e9820d50d822b3d5628d973b941ef615e2969faf80ad5b6df53"
     },
-    "scope": "Core sources rebuilt for this architecture and matched to the current source tree before the runs recorded in priority-ceiling.txt and deadline-and-events.txt. SDK/runtime and dependencies remain private inputs."
+    "scope": "Core sources rebuilt for this architecture and matched to the current source tree before the runs recorded in attribute-cache.txt. SDK/runtime and dependencies remain private inputs."
   }
 }

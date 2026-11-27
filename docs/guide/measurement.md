@@ -1,5 +1,29 @@
 # SSHFS small-file measurements
 
+## Attribute cache (2026-11-27)
+
+The same 5,000-file tree and helper, on the ARM guest, with the launcher's
+normal SSHFS profile and then with `--cache 5` (attributes kept for five
+seconds unless changed through the mount). One run each, not an average.
+
+| Run | `ls -lR` SSHFS | Read loop SSHFS | `lstat` loop SSHFS | `lstat` loop native |
+| --- | ---: | ---: | ---: | ---: |
+| no cache | 23.21 s | 132.34 s | 40.87 s | 1.23 s |
+| `--cache 5` | 22.12 s | 95.39 s | **16.17 s** | 1.16 s |
+
+With the cache, 30,497 getattr calls were answered without asking the
+filesystem and 10,104 were passed on: 75% fewer. The `lstat` loop is 2.5 times
+faster and the read loop 28% faster. The first listing does not change beyond
+run-to-run variation, because it already receives attributes with the
+directory entries. Each loop still pays one round trip per file for the
+file's own attributes: a five-second cache has expired by the time a
+two-minute loop comes back to anything but the parent directories.
+
+A first version emptied the cache whenever any file was closed, and measured
+125.93 s for the read loop: no gain. Closing a handle that was opened
+read-only cannot change an attribute, so it no longer empties the cache.
+Raw output of all three runs: [attribute-cache.txt](../proof/attribute-cache.txt).
+
 ## Metadata opens without a filesystem handle (2026-11-19)
 
 `stat`, `lstat`, `chmod`, `chown`, `utime` and `access` stopped calling the

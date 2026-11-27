@@ -177,7 +177,7 @@ current build outputs remain in the owner's private environment.
 ## Current engineering update
 
 The current core was rebuilt from private source snapshots for both architectures;
-[core-builds.json](../proof/core-builds.json) identifies the 14 matching core files,
+[core-builds.json](../proof/core-builds.json) identifies the 15 matching core files,
 and every deployed target file was checksum-matched to that build before testing.
 The earlier SMP transcripts above retain their historical scope. Runs on the
 current core, each guest tested while the other was idle:
@@ -538,6 +538,68 @@ of the virtual CPU, as the
 a worst-case latency measurement, and no hard-real-time claim is made. An
 earlier version of this test used a filesystem that mostly waited for I/O; its
 priority-10 loop was not delayed, so it showed no contrast and was replaced.
+
+## Priority ceiling
+
+`test-ceiling` asks the question the test above leaves open: what if the
+client is more important than the control loop? A 1 kHz loop at priority 50
+shares one CPU with the same processor-using filesystem and with a client at
+priority 55 that asks for 5 ms of filesystem work, rests 2 ms and repeats.
+
+1. Control, no ceiling: every callback ran at 55 and the priority-50 loop's
+   median lateness rose by about 2 ms. This is QNX priority inheritance doing
+   what it is designed to do.
+2. With `QFUSE_MAX_PRIORITY=20`: every callback for the priority-55 client ran
+   at 20, and the loop completed every turn with a median within 0.5 ms of its
+   quiet value.
+3. A priority-10 client's callbacks still ran at 10. The ceiling lowers; it
+   never raises.
+4. `qfuse-mount start --max-priority 20` gave the same result.
+
+Median lateness of the priority-50 loop, microseconds:
+
+| guest | quiet | priority-55 client, no ceiling | priority-55 client, ceiling 20 |
+|---|---:|---:|---:|
+| ARM | 264 | 2,114 | 236 |
+| x86 | 247 | 1,839 | 228 |
+
+On the build before this change the same test fails verdicts 2 to 4: the
+variable is ignored, the callbacks run at 55 and the loop's median is 2,360 µs
+(ARM) and 2,801 µs (x86). Both runs, and the spike that decided the design,
+are in [priority-ceiling.txt](../proof/priority-ceiling.txt). The same limits
+as the test above apply: emulated guests, medians, no worst-case or
+hard-real-time claim.
+
+## Server-side deadline
+
+`test-deadline` mounts a filesystem whose callbacks block for ever and makes
+one plain POSIX call per process, with no `TimerTimeout()` and no signal.
+
+1. Control, no deadline: a priority-40 `read()` is still waiting after 500 ms.
+2. With `QFUSE_DEADLINE=30:50`: a priority-40 `read()` returns `ETIMEDOUT`
+   after 53 ms (ARM) and 52 ms (x86).
+3. So do `stat()` and `open()`, which stall in `getattr` and in `open`: 52 ms
+   each on ARM, 51 and 52 ms on x86.
+4. Priority 30 itself has the deadline; a priority-10 `read()` is left waiting.
+5. With five callbacks stuck, a priority-40 open and read of another file
+   succeeds, in 2 ms (ARM) and 4 ms (x86).
+6. `qfuse-mount start --deadline 30:50` gives the same result (51 ms).
+
+The verdict accepts 50 to 250 ms: never before the deadline, and up to four
+more deadlines for the monitor thread and an emulated guest. On the previous
+build, verdicts 2, 3, 4 and 6 fail because every call is still waiting.
+[Both runs](../proof/deadline-and-events.txt).
+
+## System log
+
+`test-events` starts a supervised mount with a ceiling, a deadline and a
+check, runs a priority-40 read into the deadline, kills the filesystem with
+`SIGKILL`, waits for the restart and stops the mount. `slog2info -b qfuse`
+must then contain the mount line with its ceiling and deadline, the deadline
+reply naming the client's process ID and priority, the kill, the check's
+verdict, the restart with its duration, and the requested stop. All six are
+present on both guests; the lines are in the same
+[proof file](../proof/deadline-and-events.txt).
 
 ## exFAT
 

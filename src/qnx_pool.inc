@@ -53,9 +53,20 @@ static int control_message(resmgr_context_t *c)
         return 0;
     }
 }
+/* With a priority ceiling the channel does not inherit, so a worker waits at
+ * the ceiling and, for each request, drops to the client's priority when that
+ * is lower. */
+static dispatch_context_t *pool_block(dispatch_context_t *ctp)
+{
+    if (server.ceiling)
+        pthread_setschedprio(pthread_self(), server.ceiling);
+    return dispatch_block(ctp);
+}
 static int pool_handler(dispatch_context_t *ctp)
 {
     resmgr_context_t *c = &ctp->resmgr_context;
+    if (server.ceiling && c->rcvid > 0 && c->info.priority < server.ceiling)
+        pthread_setschedprio(pthread_self(), c->info.priority);
     /* Pulses, including client unblocks, must never wait on backend state. */
     if (c->rcvid <= 0) {
         dispatching++;
@@ -65,9 +76,13 @@ static int pool_handler(dispatch_context_t *ctp)
         return result;
     }
     int control = control_message(c);
-    struct pending_request r = {.rcvid = c->rcvid, .context = c, .payload = !control};
+    struct pending_request r = {.rcvid = c->rcvid, .context = c, .payload = !control,
+                                .client = c->info.pid, .priority = c->info.priority,
+                                .type = c->msg->type, .arrived = monotonic_ns()};
     atomic_init(&r.cancelled, 0);
     atomic_init(&r.close_expired, 0);
+    if (server.deadline_ns && !control && c->info.priority >= server.deadline_priority)
+        r.deadline = r.arrived + server.deadline_ns;
     pthread_mutex_lock(&pending_mutex);
     if (r.payload && payload_requests == REQUEST_LIMIT) {
         pthread_mutex_unlock(&pending_mutex);
@@ -121,6 +136,7 @@ static void *cancel_monitor(void *unused)
     while (!atomic_load(&cancel_monitor_stop)) {
         uint64_t current = monotonic_ns();
         int expired = 0;
+        long pause_ns = 10000000;
         pthread_mutex_lock(&pending_mutex);
         for (struct pending_request *r = pending; r; r = r->next) {
             struct _msg_info info;
@@ -128,6 +144,15 @@ static void *cancel_monitor(void *unused)
                 (info.flags & _NTO_MI_UNBLOCK_REQ)) {
                 r->interrupt_requested = 1;
                 cancel_waiter(r);
+            }
+            /* The server's own deadline, for a client that set none. Like an
+             * unblock, it answers the client and leaves the callback alone. */
+            if (r->deadline && r->waiting && !atomic_load(&r->cancelled)) {
+                if (current >= r->deadline) {
+                    deadline_replies++;
+                    cancel_request(r, ETIMEDOUT);
+                } else if (r->deadline - current < (uint64_t)pause_ns)
+                    pause_ns = (long)(r->deadline - current);
             }
             /* A close sent for an exiting client has nobody left to unblock. */
             if (r->close_deadline && current >= r->close_deadline &&
@@ -141,7 +166,7 @@ static void *cancel_monitor(void *unused)
             qf_gate_notify(&namespace_gate);
         }
         pthread_mutex_unlock(&pending_mutex);
-        struct timespec pause = {0, 10000000};
+        struct timespec pause = {0, pause_ns < 500000 ? 500000 : pause_ns};
         nanosleep(&pause, NULL);
     }
     return NULL;
@@ -157,7 +182,7 @@ static int serve_pool(unsigned workers)
     pthread_mutex_unlock(&pending_mutex);
     thread_pool_attr_t a = {0};
     a.handle = server.dispatch;
-    a.block_func = dispatch_block;
+    a.block_func = pool_block;
     a.unblock_func = dispatch_unblock;
     a.handler_func = pool_handler;
     a.context_alloc = pool_alloc;
@@ -198,6 +223,8 @@ static int serve_pool(unsigned workers)
     if (!e)
         server.owner->session.interrupted = signal_number;
     atomic_store(&admin_phase, QFUSE_ADMIN_STOPPING);
+    qf_log(SLOG2_INFO, "%s: stopping (signal %d); %u request(s) were answered at the deadline",
+           server.owner->mountpoint, e ? 0 : signal_number, deadline_replies);
     atomic_store(&server.stopping, 1);
     int destroyed = thread_pool_destroy(pool);
     int saved = errno;

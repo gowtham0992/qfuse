@@ -1,0 +1,174 @@
+Server-side deadline (QFUSE_DEADLINE, qfuse-mount --deadline) and system-log events
+Recorded 2026-11-26 on the QNX 8.0.0 guests (aarch64le and x86_64, QEMU, 4 CPUs).
+Emulated targets; a bound on waiting for one mount, not a hard-real-time figure.
+
+1. tests/test_deadline.c on the build BEFORE the change (commit c5aa06e)
+-------------------------------------------------------------------------------
+--- ARM
+INFO no deadline, priority-40 read()              still waiting after 500 ms
+INFO deadline 30:50, priority-40 read()           still waiting after 500 ms
+INFO deadline 30:50, priority-40 stat()           still waiting after 500 ms
+INFO deadline 30:50, priority-40 open()           still waiting after 500 ms
+INFO deadline 30:50, priority-30 read()           still waiting after 500 ms
+INFO deadline 30:50, priority-10 read()           still waiting after 500 ms
+INFO with five callbacks stuck, a priority-40 open and read of another file succeeded after 9 ms
+INFO through the launcher: start exit status 2
+INFO qfuse-mount --deadline 30:50, priority-40 read() still waiting after 500 ms
+PASS without a deadline a priority-40 read() of a stalled file is still waiting after 500 ms
+FAIL with QFUSE_DEADLINE=30:50 a plain read() at priority 40 gets ETIMEDOUT between 50 and 250 ms
+FAIL so do stat() and open(), which stall in getattr and in open
+FAIL priority 30 itself has the deadline; a priority-10 read() is left waiting
+PASS the mount still answers another file while five callbacks are stuck
+FAIL qfuse-mount start --deadline 30:50 sets the same deadline
+--- x86
+INFO no deadline, priority-40 read()              still waiting after 500 ms
+INFO deadline 30:50, priority-40 read()           still waiting after 500 ms
+INFO deadline 30:50, priority-40 stat()           still waiting after 500 ms
+INFO deadline 30:50, priority-40 open()           still waiting after 500 ms
+INFO deadline 30:50, priority-30 read()           still waiting after 500 ms
+INFO deadline 30:50, priority-10 read()           still waiting after 500 ms
+INFO with five callbacks stuck, a priority-40 open and read of another file succeeded after 5 ms
+INFO through the launcher: start exit status 2
+INFO qfuse-mount --deadline 30:50, priority-40 read() still waiting after 500 ms
+PASS without a deadline a priority-40 read() of a stalled file is still waiting after 500 ms
+FAIL with QFUSE_DEADLINE=30:50 a plain read() at priority 40 gets ETIMEDOUT between 50 and 250 ms
+FAIL so do stat() and open(), which stall in getattr and in open
+FAIL priority 30 itself has the deadline; a priority-10 read() is left waiting
+PASS the mount still answers another file while five callbacks are stuck
+FAIL qfuse-mount start --deadline 30:50 sets the same deadline
+
+2. The same test AFTER the change
+-------------------------------------------------------------------------------
+--- ARM
+INFO no deadline, priority-40 read()              still waiting after 500 ms
+INFO deadline 30:50, priority-40 read()           returned -1, errno 260 (Connection timed out), after 53 ms
+INFO deadline 30:50, priority-40 stat()           returned -1, errno 260 (Connection timed out), after 52 ms
+INFO deadline 30:50, priority-40 open()           returned -1, errno 260 (Connection timed out), after 52 ms
+INFO deadline 30:50, priority-30 read()           returned -1, errno 260 (Connection timed out), after 52 ms
+INFO deadline 30:50, priority-10 read()           still waiting after 500 ms
+INFO with five callbacks stuck, a priority-40 open and read of another file succeeded after 2 ms
+INFO through the launcher: start exit status 0
+INFO qfuse-mount --deadline 30:50, priority-40 read() returned -1, errno 260 (Connection timed out), after 51 ms
+PASS without a deadline a priority-40 read() of a stalled file is still waiting after 500 ms
+PASS with QFUSE_DEADLINE=30:50 a plain read() at priority 40 gets ETIMEDOUT between 50 and 250 ms
+PASS so do stat() and open(), which stall in getattr and in open
+PASS priority 30 itself has the deadline; a priority-10 read() is left waiting
+PASS the mount still answers another file while five callbacks are stuck
+PASS qfuse-mount start --deadline 30:50 sets the same deadline
+--- x86
+INFO no deadline, priority-40 read()              still waiting after 500 ms
+INFO deadline 30:50, priority-40 read()           returned -1, errno 260 (Connection timed out), after 52 ms
+INFO deadline 30:50, priority-40 stat()           returned -1, errno 260 (Connection timed out), after 51 ms
+INFO deadline 30:50, priority-40 open()           returned -1, errno 260 (Connection timed out), after 52 ms
+INFO deadline 30:50, priority-30 read()           returned -1, errno 260 (Connection timed out), after 52 ms
+INFO deadline 30:50, priority-10 read()           still waiting after 500 ms
+INFO with five callbacks stuck, a priority-40 open and read of another file succeeded after 4 ms
+INFO through the launcher: start exit status 0
+INFO qfuse-mount --deadline 30:50, priority-40 read() returned -1, errno 260 (Connection timed out), after 51 ms
+PASS without a deadline a priority-40 read() of a stalled file is still waiting after 500 ms
+PASS with QFUSE_DEADLINE=30:50 a plain read() at priority 40 gets ETIMEDOUT between 50 and 250 ms
+PASS so do stat() and open(), which stall in getattr and in open
+PASS priority 30 itself has the deadline; a priority-10 read() is left waiting
+PASS the mount still answers another file while five callbacks are stuck
+PASS qfuse-mount start --deadline 30:50 sets the same deadline
+
+3. tests/test_events.c, followed by `slog2info -b qfuse` on the same guest
+-------------------------------------------------------------------------------
+--- ARM
+INFO /data/qfuse-events-mnt: mounted read-only; priority ceiling 20; deadline 50 ms for priority 30 and above (0 = none)
+PASS the system log has the mount with its ceiling and deadline
+INFO /data/qfuse-events-mnt: deadline: client pid 1376278 at priority 40 got ETIMEDOUT after 51 ms (message type 0x101); the callback is still running
+PASS the system log has the deadline reply, naming the client and its priority
+INFO /data/qfuse-events-mnt: pid 1363993 was ended by signal 9
+PASS the system log has the kill
+INFO /data/qfuse-events-mnt: check before restart passed after 106 ms
+PASS the system log has the check's verdict
+INFO /data/qfuse-events-mnt: served again by pid 1417238, 171 ms after the old process ended (restart 1)
+PASS the system log has the restart and how long it took
+INFO /data/qfuse-events-mnt: pid 1417238 ended after a requested stop; not restarting
+PASS the system log has the requested stop
+Nov 27 05:38:29.032                  qfuse.1363993               events*     0  /data/qfuse-events-mnt: mounted read-only; priority ceiling 20; deadline 50 ms for priority 30 and above (0 = none)
+Nov 27 05:38:29.051                  qfuse.1363992               events*     0  /data/qfuse-events-mnt: served by pid 1363993, supervised, with a check before each restart
+Nov 27 05:38:29.114                  qfuse.1363993               events      0  /data/qfuse-events-mnt: deadline: client pid 1376278 at priority 40 got ETIMEDOUT after 51 ms (message type 0x101); the callback is still running
+Nov 27 05:38:29.324                  qfuse.1363992               events      0  /data/qfuse-events-mnt: pid 1363993 was ended by signal 9
+Nov 27 05:38:29.432                  qfuse.1363992               events      0  /data/qfuse-events-mnt: check before restart passed after 106 ms
+Nov 27 05:38:29.472                  qfuse.1417238               events*     0  /data/qfuse-events-mnt: mounted read-only; priority ceiling 20; deadline 50 ms for priority 30 and above (0 = none)
+Nov 27 05:38:29.496                  qfuse.1363992               events      0  /data/qfuse-events-mnt: served again by pid 1417238, 171 ms after the old process ended (restart 1)
+Nov 27 05:38:29.575                  qfuse.1417238               events      0  /data/qfuse-events-mnt: stopping (signal 15); 0 request(s) were answered at the deadline
+Nov 27 05:38:29.592                  qfuse.1363992               events      0  /data/qfuse-events-mnt: pid 1417238 ended after a requested stop; not restarting
+--- x86
+INFO /data/qfuse-events-mnt: mounted read-only; priority ceiling 20; deadline 50 ms for priority 30 and above (0 = none)
+PASS the system log has the mount with its ceiling and deadline
+INFO /data/qfuse-events-mnt: deadline: client pid 1310743 at priority 40 got ETIMEDOUT after 51 ms (message type 0x101); the callback is still running
+PASS the system log has the deadline reply, naming the client and its priority
+INFO /data/qfuse-events-mnt: pid 1298458 was ended by signal 9
+PASS the system log has the kill
+INFO /data/qfuse-events-mnt: check before restart passed after 111 ms
+PASS the system log has the check's verdict
+INFO /data/qfuse-events-mnt: served again by pid 1351703, 175 ms after the old process ended (restart 1)
+PASS the system log has the restart and how long it took
+INFO /data/qfuse-events-mnt: pid 1351703 ended after a requested stop; not restarting
+PASS the system log has the requested stop
+Nov 27 05:38:36.881                  qfuse.1298458               events*     0  /data/qfuse-events-mnt: mounted read-only; priority ceiling 20; deadline 50 ms for priority 30 and above (0 = none)
+Nov 27 05:38:36.904                  qfuse.1298457               events*     0  /data/qfuse-events-mnt: served by pid 1298458, supervised, with a check before each restart
+Nov 27 05:38:36.968                  qfuse.1298458               events      0  /data/qfuse-events-mnt: deadline: client pid 1310743 at priority 40 got ETIMEDOUT after 51 ms (message type 0x101); the callback is still running
+Nov 27 05:38:37.166                  qfuse.1298457               events      0  /data/qfuse-events-mnt: pid 1298458 was ended by signal 9
+Nov 27 05:38:37.278                  qfuse.1298457               events      0  /data/qfuse-events-mnt: check before restart passed after 111 ms
+Nov 27 05:38:37.320                  qfuse.1351703               events*     0  /data/qfuse-events-mnt: mounted read-only; priority ceiling 20; deadline 50 ms for priority 30 and above (0 = none)
+Nov 27 05:38:37.341                  qfuse.1298457               events      0  /data/qfuse-events-mnt: served again by pid 1351703, 175 ms after the old process ended (restart 1)
+Nov 27 05:38:37.412                  qfuse.1351703               events      0  /data/qfuse-events-mnt: stopping (signal 15); 0 request(s) were answered at the deadline
+Nov 27 05:38:37.426                  qfuse.1298457               events      0  /data/qfuse-events-mnt: pid 1351703 ended after a requested stop; not restarting
+
+4. Regression after the change
+-------------------------------------------------------------------------------
+run-conformance.sh --full, --namespace, --saturation, --realtime, --ceiling, --deadline, --events
+No ceiling or deadline set:              ARM 200 PASS, 0 FAIL    x86 200 PASS, 0 FAIL
+QFUSE_MAX_PRIORITY=63 for every mount
+(first four modes):                      ARM 183 PASS, 0 FAIL    x86 183 PASS, 0 FAIL
+
+5. tests/test_events.c on the build before the change (commit c5aa06e), both guests
+-------------------------------------------------------------------------------
+FAIL events line 108: !run("/data/qfuse/qfuse-mount start --max-priority 20 --deadline 30:50 --restart " "--check true " MOUNT " -- /data/qfuse/qfuse-busy -f -o ro " MOUNT " >/dev/null 2>&1") errno=3
+That build's launcher rejects --deadline, so the test stops at its first step.
+
+6. The ports, rebuilt against this library and rerun on both guests (2026-11-27)
+-------------------------------------------------------------------------------
+--- ARM: exFAT (test-exfat, test-exfat-crash), read-only SSHFS, writable SSHFS, bindfs: 17 PASS, 0 FAIL
+PASS native exFAT: format, mount, write/read across clusters, rename, Unicode and case-insensitive names, truncate, four concurrent clients, persistence across remount, removal, read-only mount
+PASS exFAT killed mid-write three times: checked and served again each time, every synced file intact, volume passes its check afterwards
+PASS the same with a client that only writes and closes: every closed file intact, volume passes its check afterwards
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS negative connection: authentication failure exits and detaches the staged mount
+PASS SSHFS concurrent namespace: 8 clients create/write/rename/read/unlink independent files
+PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod, timestamps, rename, symlink, statfs and persisted remount
+PASS native bindfs: write-through, symlink/read, persistence, permission transformation, use_ino and remount
+--- x86: exFAT (test-exfat, test-exfat-crash), read-only SSHFS, writable SSHFS, bindfs: 17 PASS, 0 FAIL
+PASS native exFAT: format, mount, write/read across clusters, rename, Unicode and case-insensitive names, truncate, four concurrent clients, persistence across remount, removal, read-only mount
+PASS exFAT killed mid-write three times: checked and served again each time, every synced file intact, volume passes its check afterwards
+PASS the same with a client that only writes and closes: every closed file intact, volume passes its check afterwards
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS negative connection: authentication failure exits and detaches the staged mount
+PASS SSHFS concurrent namespace: 8 clients create/write/rename/read/unlink independent files
+PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod, timestamps, rename, symlink, statfs and persisted remount
+PASS native bindfs: write-through, symlink/read, persistence, permission transformation, use_ino and remount
+A first writable-SSHFS attempt failed to connect because the read-only and writable
+SFTP fixtures share one port and both had been started; with only the writable
+fixture running it passes.

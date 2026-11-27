@@ -1,0 +1,91 @@
+Priority ceiling for filesystem callbacks (QFUSE_MAX_PRIORITY, qfuse-mount --max-priority)
+Recorded 2026-11-26 on the QNX 8.0.0 guests (aarch64le and x86_64, QEMU, 4 CPUs).
+Emulated targets: verdicts use medians; nothing here is a hardware latency figure.
+
+1. The spike that decided the design (tests/spikes/priority_inheritance.c)
+-------------------------------------------------------------------------------
+
+Default channel (priority inheritance):
+  server received from client prio 55: running at 55
+  after pthread_setschedprio(20): running at 20
+  priority changed during work: 20 -> 60      <- a later prio-60 sender boosts the worker again
+Channel created with _NTO_CHF_FIXED_PRIORITY:
+  server received from client prio 55 (info.priority 55): running at 30 (its own)
+  after pthread_setschedprio(20): running at 20
+  end of work: running at 20                   <- the prio-60 sender does not boost it
+
+Conclusion: lowering the worker's priority inside the callback is not a ceiling on
+a default channel. A ceiling needs a fixed-priority channel, with the worker setting
+min(info.priority, ceiling) itself after each receive.
+
+slogger2 runs on both guests; slog2info is in /proc/boot; libslog2 is in the SDK.
+
+2. tests/test_ceiling.c on the build BEFORE the change (library ignores the variable)
+-------------------------------------------------------------------------------
+--- ARM
+INFO one 1 kHz loop at priority 50 on CPU 0, sharing it with a filesystem whose callbacks use the processor for a priority-55 client; high-resolution timers; lateness in microseconds
+INFO phase                               median      99th       max   turns
+INFO no filesystem activity                 291       871      7776    3001
+INFO priority-55 client, no ceiling        2402     11582     25448    3005
+INFO priority-55 client, ceiling 20        2360     14379     40440    3004
+INFO without a ceiling: 333 reads, 368 callbacks at priority 55 to 55
+INFO with ceiling 20: 333 reads, 367 callbacks at priority 55 to 55; after a priority-10 client also read, 420 callbacks at priority 10 to 55
+INFO through the launcher: start exit status 2, 0 callbacks at priority -1 to -1
+PASS without a ceiling the callbacks run at the client's priority 55 and the priority-50 loop falls behind
+FAIL with QFUSE_MAX_PRIORITY=20 the priority-55 client's callbacks run at 20
+FAIL with the ceiling the priority-50 loop keeps its timing and misses no turn
+FAIL a priority-10 client's callbacks still run at 10: the ceiling does not raise anyone
+FAIL qfuse-mount start --max-priority 20 sets the same ceiling
+--- x86
+INFO one 1 kHz loop at priority 50 on CPU 0, sharing it with a filesystem whose callbacks use the processor for a priority-55 client; high-resolution timers; lateness in microseconds
+INFO phase                               median      99th       max   turns
+INFO no filesystem activity                 256     16771     38265    3001
+INFO priority-55 client, no ceiling        2387      6493      8760    3002
+INFO priority-55 client, ceiling 20        2801     50876     65264    3001
+INFO without a ceiling: 365 reads, 403 callbacks at priority 55 to 55
+INFO with ceiling 20: 336 reads, 372 callbacks at priority 55 to 55; after a priority-10 client also read, 429 callbacks at priority 10 to 55
+INFO through the launcher: start exit status 2, 0 callbacks at priority -1 to -1
+PASS without a ceiling the callbacks run at the client's priority 55 and the priority-50 loop falls behind
+FAIL with QFUSE_MAX_PRIORITY=20 the priority-55 client's callbacks run at 20
+FAIL with the ceiling the priority-50 loop keeps its timing and misses no turn
+FAIL a priority-10 client's callbacks still run at 10: the ceiling does not raise anyone
+FAIL qfuse-mount start --max-priority 20 sets the same ceiling
+
+3. The same test AFTER the change
+-------------------------------------------------------------------------------
+--- ARM
+INFO one 1 kHz loop at priority 50 on CPU 0, sharing it with a filesystem whose callbacks use the processor for a priority-55 client; high-resolution timers; lateness in microseconds
+INFO phase                               median      99th       max   turns
+INFO no filesystem activity                 264      2352     11479    3001
+INFO priority-55 client, no ceiling        2114     35487     64280    3002
+INFO priority-55 client, ceiling 20         236       564      2706    3001
+INFO without a ceiling: 350 reads, 387 callbacks at priority 55 to 55
+INFO with ceiling 20: 369 reads, 407 callbacks at priority 20 to 20; after a priority-10 client also read, 464 callbacks at priority 10 to 20
+INFO through the launcher: start exit status 0, 60 callbacks at priority 20 to 20
+PASS without a ceiling the callbacks run at the client's priority 55 and the priority-50 loop falls behind
+PASS with QFUSE_MAX_PRIORITY=20 the priority-55 client's callbacks run at 20
+PASS with the ceiling the priority-50 loop keeps its timing and misses no turn
+PASS a priority-10 client's callbacks still run at 10: the ceiling does not raise anyone
+PASS qfuse-mount start --max-priority 20 sets the same ceiling
+--- x86
+INFO one 1 kHz loop at priority 50 on CPU 0, sharing it with a filesystem whose callbacks use the processor for a priority-55 client; high-resolution timers; lateness in microseconds
+INFO phase                               median      99th       max   turns
+INFO no filesystem activity                 247       424      1036    3001
+INFO priority-55 client, no ceiling        1839      6398     31929    3004
+INFO priority-55 client, ceiling 20         228      1456      8109    3001
+INFO without a ceiling: 366 reads, 403 callbacks at priority 55 to 55
+INFO with ceiling 20: 354 reads, 392 callbacks at priority 20 to 20; after a priority-10 client also read, 448 callbacks at priority 10 to 20
+INFO through the launcher: start exit status 0, 60 callbacks at priority 20 to 20
+PASS without a ceiling the callbacks run at the client's priority 55 and the priority-50 loop falls behind
+PASS with QFUSE_MAX_PRIORITY=20 the priority-55 client's callbacks run at 20
+PASS with the ceiling the priority-50 loop keeps its timing and misses no turn
+PASS a priority-10 client's callbacks still run at 10: the ceiling does not raise anyone
+PASS qfuse-mount start --max-priority 20 sets the same ceiling
+
+4. Regression after the change (run-conformance.sh --full, --namespace, --saturation, --realtime, --ceiling)
+-------------------------------------------------------------------------------
+No ceiling set:                         ARM 188 PASS, 0 FAIL    x86 188 PASS, 0 FAIL
+QFUSE_MAX_PRIORITY=63 for every mount
+(same modes without --ceiling, so every
+test runs on a fixed-priority channel):  ARM 183 PASS, 0 FAIL    x86 183 PASS, 0 FAIL
+The exFAT, SSHFS and bindfs runs on this library are in deadline-and-events.txt, section 6.

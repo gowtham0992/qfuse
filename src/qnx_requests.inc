@@ -41,8 +41,13 @@ struct pending_request {
     rcvid_t rcvid;
     resmgr_context_t *context;
     int waiting, interrupt_requested, payload, close_wait;
+    /* Who asked, for the system log. */
+    pid_t client;
+    int priority;
+    unsigned type;
+    uint64_t arrived;
     struct open_handle *handle;
-    uint64_t close_deadline;
+    uint64_t close_deadline, deadline;
     _Atomic int cancelled, close_expired;
     struct pending_request *next;
 };
@@ -169,7 +174,10 @@ static void namespace_changed(void)
     pthread_cond_signal(&release_ready);
     pthread_mutex_unlock(&release_mutex);
 }
-static void cancel_waiter(struct pending_request *r)
+static unsigned deadline_replies;
+/* ERROR is -1 to let the kernel select EINTR or ETIMEDOUT for a client that
+ * asked to be unblocked, or the error to give a client that did not ask. */
+static void cancel_request(struct pending_request *r, int error)
 {
     if (!atomic_load(&r->cancelled)) {
         atomic_store(&r->cancelled, 1);
@@ -180,9 +188,23 @@ static void cancel_waiter(struct pending_request *r)
         qf_gate_notify(&namespace_gate);
         namespace_changed();
         settle_notify();
-        /* -1 asks the kernel to select EINTR or ETIMEDOUT for this unblock. */
-        MsgError(r->rcvid, -1);
+        MsgError(r->rcvid, error);
+        unsigned long long waited = (unsigned long long)((monotonic_ns() - r->arrived) / 1000000ULL);
+        if (error == ETIMEDOUT)
+            qf_log(SLOG2_WARNING,
+                   "%s: deadline: client pid %d at priority %d got ETIMEDOUT after %llu ms "
+                   "(message type 0x%x); the callback is still running",
+                   server.owner->mountpoint, (int)r->client, r->priority, waited, r->type);
+        else
+            qf_log(SLOG2_INFO,
+                   "%s: client pid %d at priority %d stopped waiting after %llu ms "
+                   "(message type 0x%x); the callback is still running",
+                   server.owner->mountpoint, (int)r->client, r->priority, waited, r->type);
     }
+}
+static void cancel_waiter(struct pending_request *r)
+{
+    cancel_request(r, -1);
 }
 static void waiting_begin(void)
 {

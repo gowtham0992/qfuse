@@ -105,6 +105,13 @@ static struct {
     struct fuse *owner;
     dispatch_t *dispatch;
     int path_id;
+    /* Highest priority a request's callbacks may run at; 0 means the client's. */
+    int ceiling;
+    int channel;
+    /* Requests from clients at deadline_priority or above are answered with
+     * ETIMEDOUT once they have waited deadline_ns; 0 means no deadline. */
+    int deadline_priority;
+    uint64_t deadline_ns;
     int initialized;
     int device_leased;
     dispatch_context_t *context;
@@ -121,6 +128,7 @@ static unsigned release_count, release_active;
 static uint64_t release_epoch;
 static _Atomic unsigned admin_phase;
 static void stop_release_worker(pthread_t);
+#include "slog.inc"
 #include "path_gate.inc"
 #include "qnx_requests.inc"
 #include "qnx_pool.inc"
@@ -1278,6 +1286,22 @@ static int mount_path_valid(const char *path)
     return 0;
 }
 
+/* Check that this process may run a thread at the ceiling, as its workers
+ * will while they wait for requests, and leave the calling thread (and the
+ * helper threads it creates later) at its own priority or the ceiling,
+ * whichever is lower. */
+static int ceiling_self(int ceiling)
+{
+    int policy;
+    struct sched_param param;
+    if (pthread_getschedparam(pthread_self(), &policy, &param))
+        return -1;
+    int own = param.sched_priority;
+    if (pthread_setschedprio(pthread_self(), ceiling))
+        return -1;
+    return own < ceiling ? pthread_setschedprio(pthread_self(), own) : 0;
+}
+
 int fuse_mount(struct fuse *f, const char *path)
 {
     if (!f || !mount_path_valid(path)) {
@@ -1295,11 +1319,45 @@ int fuse_mount(struct fuse *f, const char *path)
         errno = EINTR;
         return -1;
     }
+    int requested_ceiling = 0;
+    const char *ceiling = getenv("QFUSE_MAX_PRIORITY");
+    if (ceiling && *ceiling) {
+        char *end;
+        long value = strtol(ceiling, &end, 10);
+        if (*end || value < 1 || value > sched_get_priority_max(SCHED_RR)) {
+            fprintf(stderr, "QFuse: QFUSE_MAX_PRIORITY must be a priority from 1 to %d\n",
+                    sched_get_priority_max(SCHED_RR));
+            errno = EINVAL;
+            return -1;
+        }
+        requested_ceiling = (int)value;
+    }
+    int deadline_priority = 0;
+    uint64_t deadline_ns = 0;
+    const char *deadline = getenv("QFUSE_DEADLINE");
+    if (deadline && *deadline) {
+        char *end;
+        long priority = strtol(deadline, &end, 10), ms = 0;
+        if (*end == ':' && end[1])
+            ms = strtol(end + 1, &end, 10);
+        if (*end || priority < 1 || priority > sched_get_priority_max(SCHED_RR) || ms < 1 ||
+            ms > 3600000) {
+            fputs("QFuse: QFUSE_DEADLINE must be PRIORITY:MILLISECONDS\n", stderr);
+            errno = EINVAL;
+            return -1;
+        }
+        deadline_priority = (int)priority;
+        deadline_ns = (uint64_t)ms * 1000000ULL;
+    }
     f->mountpoint = strdup(path);
     if (!f->mountpoint)
         return -1;
     memset(&server, 0, sizeof(server));
     server.owner = f;
+    server.ceiling = requested_ceiling;
+    server.deadline_priority = deadline_priority;
+    server.deadline_ns = deadline_ns;
+    server.channel = -1;
     server.path_id = -1;
     atomic_init(&server.stopping, 0);
     trace_messages = getenv("QFUSE_TRACE") != NULL;
@@ -1364,7 +1422,23 @@ int fuse_mount(struct fuse *f, const char *path)
     io->acl = io_acl;
     server.attributes.nparts_max = 1;
     server.attributes.msg_max_size = 8192;
-    server.dispatch = dispatch_create();
+    if (server.ceiling) {
+        /* QNX raises a server thread to the priority of any client waiting on
+         * its channel, so lowering a worker inside a callback is undone by the
+         * next higher-priority sender. A fixed-priority channel does not
+         * inherit; each worker then takes the lower of the client's priority
+         * and the ceiling itself (pool_handler). */
+        server.channel = ChannelCreate(_NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT | _NTO_CHF_FIXED_PRIORITY);
+        if (server.channel == -1)
+            goto failure;
+        if (ceiling_self(server.ceiling)) {
+            fprintf(stderr, "QFuse: this process may not run at priority %d\n", server.ceiling);
+            errno = EPERM;
+            goto failure;
+        }
+        server.dispatch = dispatch_create_channel(server.channel, 0);
+    } else
+        server.dispatch = dispatch_create();
     if (!server.dispatch)
         goto failure;
     server.path_id = resmgr_attach(server.dispatch, &server.attributes, path, _FTYPE_ANY,
@@ -1385,6 +1459,16 @@ int fuse_mount(struct fuse *f, const char *path)
     f->mounted = 1;
     fprintf(stderr, "QFuse: mounted %s (%s, dispatch pending)\n", path,
             f->readonly ? "read-only" : "read-write");
+    if (server.ceiling)
+        fprintf(stderr, "QFuse: callbacks run at the client's priority, but never above %d\n",
+                server.ceiling);
+    if (server.deadline_ns)
+        fprintf(stderr, "QFuse: clients at priority %d or above get ETIMEDOUT after %llu ms\n",
+                server.deadline_priority, (unsigned long long)(server.deadline_ns / 1000000ULL));
+    qf_log_open("qfuse");
+    qf_log(SLOG2_INFO, "%s: mounted %s; priority ceiling %d; deadline %llu ms for priority %d and above (0 = none)",
+           path, f->readonly ? "read-only" : "read-write", server.ceiling,
+           (unsigned long long)(server.deadline_ns / 1000000ULL), server.deadline_priority);
     return 0;
 failure : {
     int error = errno;
@@ -1466,6 +1550,9 @@ void fuse_unmount(struct fuse *f)
         dispatch_context_free(server.context);
     if (server.dispatch)
         dispatch_destroy(server.dispatch);
+    if (server.channel > 0)
+        ChannelDestroy(server.channel);
+    server.channel = -1;
     qf_session_stop(&server.session);
     admin_stop();
     for (struct node *n = server.nodes; n;) {

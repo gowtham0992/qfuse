@@ -4,9 +4,12 @@
  * QFUSE_BUSY_WORK_US microseconds of processor time on the callback thread
  * before it answers, and records the scheduling priority it ran at. Clients
  * use one such file each, because reads of one file are served one at a time.
- * A read of /stall announces itself on QFUSE_BUSY_NOTIFY_FD and then blocks
- * until a byte arrives on QFUSE_BUSY_RESUME_FD. /seen reports the lowest and
- * highest priority at which the work ran, and how many reads there were.
+ * A read of a file whose name starts with /stall announces itself on
+ * QFUSE_BUSY_NOTIFY_FD and then blocks until a byte arrives on
+ * QFUSE_BUSY_RESUME_FD, or for ever when no descriptors were given. Names that
+ * start with /stallattr block in getattr instead, and /stallopen in open.
+ * /seen reports the lowest and highest priority at which the work ran, and
+ * how many reads there were.
  */
 #define FUSE_USE_VERSION 31
 #include <fuse.h>
@@ -24,9 +27,21 @@ static long work_us = 2000;
 static int notify_fd = -1, resume_fd = -1;
 static _Atomic int lowest = 1000, highest = -1;
 static _Atomic unsigned long calls;
+static int stall(void)
+{
+    char byte = 1;
+    if (notify_fd >= 0 && write(notify_fd, &byte, 1) != 1)
+        return -EIO;
+    if (resume_fd < 0)
+        for (;;)
+            sleep(60);
+    return read(resume_fd, &byte, 1) == 1 ? 0 : -EIO;
+}
 static int attributes(const char *path, struct stat *st, struct fuse_file_info *fi)
 {
     (void)fi;
+    if (!strncmp(path, "/stallattr", 10) && stall())
+        return -EIO;
     memset(st, 0, sizeof(*st));
     st->st_uid = getuid();
     st->st_gid = getgid();
@@ -34,7 +49,7 @@ static int attributes(const char *path, struct stat *st, struct fuse_file_info *
     if (!strcmp(path, "/")) {
         st->st_mode = S_IFDIR | 0555;
         st->st_nlink = 2;
-    } else if (!strncmp(path, "/work", 5) || !strcmp(path, "/stall") || !strcmp(path, "/seen")) {
+    } else if (!strncmp(path, "/work", 5) || !strncmp(path, "/stall", 6) || !strcmp(path, "/seen")) {
         st->st_mode = S_IFREG | 0444;
         st->st_size = 64;
     } else
@@ -72,9 +87,8 @@ static int data(const char *path, char *out, size_t size, off_t off, struct fuse
                 sum = sum * 31u + (uint32_t)i;
         atomic_fetch_add(&calls, 1);
         len = snprintf(value, sizeof(value), "%u\n", (unsigned)sum);
-    } else if (!strcmp(path, "/stall")) {
-        char byte = 1;
-        if (notify_fd < 0 || write(notify_fd, &byte, 1) != 1 || read(resume_fd, &byte, 1) != 1)
+    } else if (!strncmp(path, "/stall", 6)) {
+        if (stall())
             return -EIO;
         len = snprintf(value, sizeof(value), "resumed\n");
     } else
@@ -84,6 +98,11 @@ static int data(const char *path, char *out, size_t size, off_t off, struct fuse
         len = (int)size;
     memcpy(out, value, (size_t)len);
     return len;
+}
+static int opened(const char *path, struct fuse_file_info *fi)
+{
+    (void)fi;
+    return !strncmp(path, "/stallopen", 10) ? stall() : 0;
 }
 int main(int argc, char **argv)
 {
@@ -95,6 +114,6 @@ int main(int argc, char **argv)
         notify_fd = atoi(a);
         resume_fd = atoi(b);
     }
-    struct fuse_operations ops = {.getattr = attributes, .read = data};
+    struct fuse_operations ops = {.getattr = attributes, .open = opened, .read = data};
     return fuse_main(argc, argv, &ops, NULL);
 }

@@ -10,6 +10,7 @@
 #include <sys/wait.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <sched.h>
 #include <signal.h>
 #include <time.h>
 #include <errno.h>
@@ -277,6 +278,8 @@ static void print_status(const struct qfuse_admin_status *s)
            s->operation_limit, s->cancelled_waits, s->cleanup_pending);
 }
 static char restarting_record[PATH_SIZE];
+#include "slog.inc"
+static const char *supervised_mount = "";
 static void note_held(const char *record, const char *reason);
 static void companion(const char *record, const char *suffix, char out[PATH_SIZE]);
 static void cleanup_start(void)
@@ -286,6 +289,7 @@ static void cleanup_start(void)
     if (restarting_record[0]) {
         char super[PATH_SIZE];
         note_held(restarting_record, "it could not be started again; see the mount log");
+        qf_log(SLOG2_ERROR, "%s: could not be started again; the mount stays down", supervised_mount);
         companion(restarting_record, ".super", super);
         unlink(super);
         restarting_record[0] = 0;
@@ -723,7 +727,9 @@ static void supervise(const char *mount, char **command, unsigned timeout, int r
     unlink(marker);
     unlink(held_note);
     unsigned restarts = 0, recent = 0;
-    uint64_t window = now();
+    uint64_t window = now(), ended = 0;
+    supervised_mount = mount;
+    qf_log_open("qfuse");
     for (;;) {
         /* exit(), not _exit(): the cleanup handler removes the half-written
          * state and, for a restart, records why the mount is down. */
@@ -731,6 +737,12 @@ static void supervise(const char *mount, char **command, unsigned timeout, int r
             exit(1);
         restarting_record[0] = 0;
         pid_t child = supervised_child;
+        if (restarts)
+            qf_log(SLOG2_NOTICE, "%s: served again by pid %d, %llu ms after the old process ended (restart %u)",
+                   mount, (int)child, (unsigned long long)((now() - ended) / 1000000ULL), restarts);
+        else
+            qf_log(SLOG2_INFO, "%s: served by pid %d, supervised%s", mount, (int)child,
+                   check ? ", with a check before each restart" : "");
         note_supervisor(record, restarts);
         if (ready_fd != -1) {
             if (write(ready_fd, "1", 1) != 1)
@@ -749,13 +761,22 @@ static void supervise(const char *mount, char **command, unsigned timeout, int r
         int status;
         while (waitpid(child, &status, 0) == -1 && errno == EINTR) {
         }
+        ended = now();
         struct stat st;
         int requested = !lstat(marker, &st);
         if (requested || (WIFEXITED(status) && !WEXITSTATUS(status))) {
+            qf_log(SLOG2_INFO, "%s: pid %d ended %s; not restarting", mount, (int)child,
+                   requested ? "after a requested stop" : "normally");
             unlink(marker);
             unlink(super);
             _exit(0);
         }
+        if (WIFSIGNALED(status))
+            qf_log(SLOG2_WARNING, "%s: pid %d was ended by signal %d", mount, (int)child,
+                   WTERMSIG(status));
+        else
+            qf_log(SLOG2_WARNING, "%s: pid %d exited with status %d", mount, (int)child,
+                   WEXITSTATUS(status));
         /* Five abnormal exits within a minute mean it cannot stay up. */
         if (now() - window > 60000000000ULL) {
             window = now();
@@ -763,17 +784,20 @@ static void supervise(const char *mount, char **command, unsigned timeout, int r
         }
         if (++recent > 5) {
             note_held(record, "it exited abnormally more than five times within a minute");
+            qf_log(SLOG2_ERROR, "%s: ended abnormally more than five times within a minute; the mount stays down", mount);
             unlink(super);
             _exit(1);
         }
         /* A filesystem that died may have left its storage inconsistent. The
          * check decides whether it is served again: a filesystem check for a
          * disk format, for example. A failing check leaves the mount down. */
+        uint64_t checking = now();
         int failed = check ? run_check(record, check, marker) : 0;
         if (!failed)
             pause_short();
         /* A stop may have been asked for while the filesystem was down. */
         if (!lstat(marker, &st)) {
+            qf_log(SLOG2_INFO, "%s: stop requested while it was down; not restarting", mount);
             unlink(record);
             unlink(marker);
             unlink(super);
@@ -784,9 +808,14 @@ static void supervise(const char *mount, char **command, unsigned timeout, int r
             snprintf(reason, sizeof(reason), "the check before restart failed (status %d)",
                      failed);
             note_held(record, reason);
+            qf_log(SLOG2_ERROR, "%s: check before restart failed (status %d) after %llu ms; the mount stays down",
+                   mount, failed, (unsigned long long)((now() - checking) / 1000000ULL));
             unlink(super);
             _exit(1);
         }
+        if (check)
+            qf_log(SLOG2_INFO, "%s: check before restart passed after %llu ms", mount,
+                   (unsigned long long)((now() - checking) / 1000000ULL));
         restarts++;
         /* From here a failure to start is a failed restart; say so in status. */
         strcpy(restarting_record, record);
@@ -822,13 +851,37 @@ static int start_supervised(const char *mount, char **command, unsigned timeout,
     }
     return WIFEXITED(status) && WEXITSTATUS(status) ? WEXITSTATUS(status) : 1;
 }
+/* The filesystem process reads the ceiling from its environment, and so does
+ * every restart of it by the supervisor. */
+static int priority_ceiling(const char *text)
+{
+    char *end;
+    long value = strtol(text, &end, 10);
+    if (!*text || *end || value < 1 || value > sched_get_priority_max(SCHED_RR))
+        return 0;
+    return !setenv("QFUSE_MAX_PRIORITY", text, 1);
+}
+static int client_deadline(const char *text)
+{
+    char *end;
+    long priority = strtol(text, &end, 10), ms = 0;
+    if (*end == ':' && end[1])
+        ms = strtol(end + 1, &end, 10);
+    if (*end || priority < 1 || priority > sched_get_priority_max(SCHED_RR) || ms < 1 ||
+        ms > 3600000)
+        return 0;
+    return !setenv("QFUSE_DEADLINE", text, 1);
+}
 static void usage(void)
 {
-    fputs("Usage:\n  qfuse-mount sshfs [--restart] [-F config] [--rw] REMOTE MOUNT\n"
-          "  qfuse-mount start [--restart [--check COMMAND]] MOUNT -- PROGRAM ARG...\n"
+    fputs("Usage:\n  qfuse-mount sshfs [--max-priority P] [--deadline P:MS] [--restart] [-F config] [--rw] REMOTE MOUNT\n"
+          "  qfuse-mount start [--max-priority P] [--deadline P:MS] [--restart [--check COMMAND]]\n"
+          "      MOUNT -- PROGRAM ARG...\n"
           "  qfuse-mount status MOUNT\n  qfuse-mount stop [--force] MOUNT\n"
           "--restart keeps a supervisor that starts the filesystem again after an abnormal exit.\n"
-          "--check runs COMMAND with sh before each restart; if it fails, the mount stays down.\n",
+          "--check runs COMMAND with sh before each restart; if it fails, the mount stays down.\n"
+          "--max-priority runs the filesystem's callbacks at the client's priority, but never above P.\n"
+          "--deadline answers clients at priority P or above with ETIMEDOUT after MS milliseconds.\n",
           stderr);
 }
 int main(int argc, char **argv)
@@ -863,7 +916,17 @@ int main(int argc, char **argv)
         return manage(argv[1], mount, force);
     }
     if (!strcmp(argv[1], "start")) {
-        int restart = !strcmp(argv[2], "--restart"), at = 2 + restart;
+        int at = 2;
+        while (argc > at + 1 &&
+               (!strcmp(argv[at], "--max-priority") || !strcmp(argv[at], "--deadline"))) {
+            if (!(argv[at][2] == 'm' ? priority_ceiling : client_deadline)(argv[at + 1])) {
+                usage();
+                return 2;
+            }
+            at += 2;
+        }
+        int restart = argc > at && !strcmp(argv[at], "--restart");
+        at += restart;
         const char *check = NULL;
         if (restart && argc > at + 1 && !strcmp(argv[at], "--check")) {
             check = argv[at + 1];
@@ -887,6 +950,12 @@ int main(int argc, char **argv)
             } else if (!strcmp(argv[i], "--restart")) {
                 restart = 1;
                 i++;
+            } else if (!strcmp(argv[i], "--max-priority") && i + 1 < argc &&
+                       priority_ceiling(argv[i + 1])) {
+                i += 2;
+            } else if (!strcmp(argv[i], "--deadline") && i + 1 < argc &&
+                       client_deadline(argv[i + 1])) {
+                i += 2;
             } else if (!strcmp(argv[i], "-F") && i + 1 < argc) {
                 config = argv[i + 1];
                 i += 2;

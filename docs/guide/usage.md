@@ -45,6 +45,88 @@ callbacks do not drain. It waits for process disappearance before reporting a
 forced stop. Forced termination can leave backing cleanup or writes incomplete.
 A changed instance is rejected rather than signalled using an unchecked PID.
 
+## Keep a filesystem's work below your real-time threads
+
+QNX runs a resource manager's work at the priority of the client that asked
+for it, and QFuse does the same by default. That is usually what you want, but
+it means a high-priority thread that reads from a mount makes the filesystem's
+code, which is third-party code written for Linux, run at that high priority
+too. `--max-priority` sets a ceiling:
+
+```sh
+qfuse-mount start --max-priority 20 /data/card -- /data/qfuse/mount.exfat-fuse /dev/lo0 /data/card
+qfuse-mount sshfs --max-priority 20 -F /root/.ssh/laptop_config developer@laptop:/build-output /data/laptop
+```
+
+Each request's callbacks then run at the client's priority or at the ceiling,
+whichever is lower. A priority-10 client's work still runs at 10; a
+priority-55 client's work runs at 20 and can no longer hold up a priority-50
+thread. The option goes before `--restart`, and a restarted filesystem keeps
+the same ceiling. A filesystem started without the launcher reads the same
+value from the environment variable `QFUSE_MAX_PRIORITY`.
+
+The cost falls on the high-priority client: its request is served at the
+ceiling, so it waits behind anything that runs above the ceiling. Give such a
+client a deadline (`TimerTimeout()`, or a signal) if it must not wait. The
+ceiling covers the callbacks that answer requests. The filesystem's own
+background threads run at the priority the process was started with, lowered
+to the ceiling if that was higher.
+
+With a ceiling the mount's channel is created with `_NTO_CHF_FIXED_PRIORITY`.
+Lowering a worker thread inside the callback is not enough: on a channel that
+inherits, the next higher-priority sender raises it again
+([measured](../proof/priority-ceiling.txt)).
+
+## Give important clients a deadline they did not ask for
+
+A QNX program can protect itself from a stuck filesystem with `TimerTimeout()`
+or a signal. A program ported from Linux, or a shell command, just calls
+`read()`, `stat()` or `open()` and waits for as long as the callback is stuck.
+`--deadline PRIORITY:MILLISECONDS` puts the deadline on the server side:
+
+```sh
+qfuse-mount sshfs --deadline 30:50 -F /root/.ssh/laptop_config developer@laptop:/build-output /data/laptop
+qfuse-mount start --max-priority 20 --deadline 30:50 /data/card -- /data/qfuse/mount.exfat-fuse /dev/lo0 /data/card
+```
+
+A request from a client at priority 30 or above is then answered with
+`ETIMEDOUT` 50 ms after it arrived if the filesystem has not answered by
+then. Clients below that priority wait as before. The filesystem's callback is
+not interrupted, exactly as when a client unblocks itself: it finishes in its
+own time and its late answer is discarded. A descriptor whose request timed
+out should be closed and opened again. Without the launcher, set
+`QFUSE_DEADLINE=30:50`.
+
+The deadline is checked by a monitor thread, so the answer comes at the
+deadline or a few milliseconds after it, not before. It is a bound on waiting
+for this mount, not a hard-real-time guarantee.
+
+## See what happened in the system log
+
+QFuse writes its events to QNX's system logger, in a buffer set named `qfuse`:
+
+```sh
+slog2info -b qfuse
+```
+
+```text
+qfuse.1363993  /data/card: mounted read-only; priority ceiling 20; deadline 50 ms for priority 30 and above (0 = none)
+qfuse.1363992  /data/card: served by pid 1363993, supervised, with a check before each restart
+qfuse.1363993  /data/card: deadline: client pid 1376278 at priority 40 got ETIMEDOUT after 51 ms (message type 0x101); the callback is still running
+qfuse.1363992  /data/card: pid 1363993 was ended by signal 9
+qfuse.1363992  /data/card: check before restart passed after 106 ms
+qfuse.1363992  /data/card: served again by pid 1417238, 171 ms after the old process ended (restart 1)
+qfuse.1363992  /data/card: pid 1417238 ended after a requested stop; not restarting
+```
+
+The filesystem process logs the mount, each deadline reply and each client
+that stopped waiting, with the client's process ID and priority. The
+supervisor logs every abnormal exit, the check's verdict and how long it took,
+each restart with the time the path was away, and the reason whenever it
+leaves a mount down. `libslog2` is loaded at run time, so a filesystem still
+links with `-lfuse3` alone; on a target without `slogger2` the log is simply
+absent.
+
 ## Restart a filesystem that dies
 
 A filesystem here is one ordinary process. If it crashes or is killed, the

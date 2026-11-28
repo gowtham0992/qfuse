@@ -1,0 +1,98 @@
+Server-side deadline under load (tests/test_deadline.c, verdict 7)
+Recorded 2026-11-28 UTC on the QNX 8.0.0 guests (aarch64le and x86_64, QEMU, 4 CPUs).
+Verdict 7 starts CPU-bound SCHED_FIFO threads at priority 20, one per CPU, for one
+second, with the filesystem at its normal priority 10 and QFUSE_DEADLINE=30:50, then
+makes a priority-40 read() of a file whose callback never returns.
+
+1. BEFORE: the previous library (commit 1d97085) with the new test
+-------------------------------------------------------------------------------
+--- ARM
+INFO no deadline, priority-40 read()              still waiting after 500 ms
+INFO deadline 30:50, priority-40 read()           returned -1, errno 260 (Connection timed out), after 52 ms
+INFO deadline 30:50, priority-40 stat()           returned -1, errno 260 (Connection timed out), after 52 ms
+INFO deadline 30:50, priority-40 open()           returned -1, errno 260 (Connection timed out), after 54 ms
+INFO deadline 30:50, priority-30 read()           returned -1, errno 260 (Connection timed out), after 50 ms
+INFO deadline 30:50, priority-10 read()           still waiting after 500 ms
+INFO with five callbacks stuck, a priority-40 open and read of another file succeeded after 2 ms
+INFO deadline 30:50, priority-20 load, priority-40 read() still waiting after 500 ms
+INFO through the launcher: start exit status 0
+INFO qfuse-mount --deadline 30:50, priority-40 read() returned -1, errno 260 (Connection timed out), after 52 ms
+PASS without a deadline a priority-40 read() of a stalled file is still waiting after 500 ms
+PASS with QFUSE_DEADLINE=30:50 a plain read() at priority 40 gets ETIMEDOUT between 50 and 250 ms
+PASS so do stat() and open(), which stall in getattr and in open
+PASS priority 30 itself has the deadline; a priority-10 read() is left waiting
+PASS the mount still answers another file while five callbacks are stuck
+PASS qfuse-mount start --deadline 30:50 sets the same deadline
+FAIL so it does with priority-20 threads keeping every CPU busy
+exit status 1
+--- x86
+INFO no deadline, priority-40 read()              still waiting after 500 ms
+INFO deadline 30:50, priority-40 read()           returned -1, errno 260 (Connection timed out), after 51 ms
+INFO deadline 30:50, priority-40 stat()           returned -1, errno 260 (Connection timed out), after 55 ms
+INFO deadline 30:50, priority-40 open()           returned -1, errno 260 (Connection timed out), after 54 ms
+INFO deadline 30:50, priority-30 read()           returned -1, errno 260 (Connection timed out), after 51 ms
+INFO deadline 30:50, priority-10 read()           still waiting after 500 ms
+INFO with five callbacks stuck, a priority-40 open and read of another file succeeded after 2 ms
+INFO deadline 30:50, priority-20 load, priority-40 read() still waiting after 500 ms
+INFO through the launcher: start exit status 0
+INFO qfuse-mount --deadline 30:50, priority-40 read() returned -1, errno 260 (Connection timed out), after 53 ms
+PASS without a deadline a priority-40 read() of a stalled file is still waiting after 500 ms
+PASS with QFUSE_DEADLINE=30:50 a plain read() at priority 40 gets ETIMEDOUT between 50 and 250 ms
+PASS so do stat() and open(), which stall in getattr and in open
+PASS priority 30 itself has the deadline; a priority-10 read() is left waiting
+PASS the mount still answers another file while five callbacks are stuck
+PASS qfuse-mount start --deadline 30:50 sets the same deadline
+FAIL so it does with priority-20 threads keeping every CPU busy
+exit status 1
+
+2. AFTER: the monitor thread follows the priority of the clients it watches
+-------------------------------------------------------------------------------
+--- ARM
+INFO no deadline, priority-40 read()              still waiting after 500 ms
+INFO deadline 30:50, priority-40 read()           returned -1, errno 260 (Connection timed out), after 56 ms
+INFO deadline 30:50, priority-40 stat()           returned -1, errno 260 (Connection timed out), after 51 ms
+INFO deadline 30:50, priority-40 open()           returned -1, errno 260 (Connection timed out), after 53 ms
+INFO deadline 30:50, priority-30 read()           returned -1, errno 260 (Connection timed out), after 52 ms
+INFO deadline 30:50, priority-10 read()           still waiting after 500 ms
+INFO with five callbacks stuck, a priority-40 open and read of another file succeeded after 2 ms
+INFO deadline 30:50, priority-20 load, priority-40 read() returned -1, errno 260 (Connection timed out), after 52 ms
+INFO through the launcher: start exit status 0
+INFO qfuse-mount --deadline 30:50, priority-40 read() returned -1, errno 260 (Connection timed out), after 52 ms
+PASS without a deadline a priority-40 read() of a stalled file is still waiting after 500 ms
+PASS with QFUSE_DEADLINE=30:50 a plain read() at priority 40 gets ETIMEDOUT between 50 and 250 ms
+PASS so do stat() and open(), which stall in getattr and in open
+PASS priority 30 itself has the deadline; a priority-10 read() is left waiting
+PASS the mount still answers another file while five callbacks are stuck
+PASS qfuse-mount start --deadline 30:50 sets the same deadline
+PASS so it does with priority-20 threads keeping every CPU busy
+--- x86
+INFO no deadline, priority-40 read()              still waiting after 500 ms
+INFO deadline 30:50, priority-40 read()           returned -1, errno 260 (Connection timed out), after 51 ms
+INFO deadline 30:50, priority-40 stat()           returned -1, errno 260 (Connection timed out), after 56 ms
+INFO deadline 30:50, priority-40 open()           returned -1, errno 260 (Connection timed out), after 55 ms
+INFO deadline 30:50, priority-30 read()           returned -1, errno 260 (Connection timed out), after 53 ms
+INFO deadline 30:50, priority-10 read()           still waiting after 500 ms
+INFO with five callbacks stuck, a priority-40 open and read of another file succeeded after 4 ms
+INFO deadline 30:50, priority-20 load, priority-40 read() returned -1, errno 260 (Connection timed out), after 72 ms
+INFO through the launcher: start exit status 0
+INFO qfuse-mount --deadline 30:50, priority-40 read() returned -1, errno 260 (Connection timed out), after 51 ms
+PASS without a deadline a priority-40 read() of a stalled file is still waiting after 500 ms
+PASS with QFUSE_DEADLINE=30:50 a plain read() at priority 40 gets ETIMEDOUT between 50 and 250 ms
+PASS so do stat() and open(), which stall in getattr and in open
+PASS priority 30 itself has the deadline; a priority-10 read() is left waiting
+PASS the mount still answers another file while five callbacks are stuck
+PASS qfuse-mount start --deadline 30:50 sets the same deadline
+PASS so it does with priority-20 threads keeping every CPU busy
+
+3. Full regression with the change: run-conformance.sh --full --namespace --saturation
+   --realtime --ceiling --deadline --events --cache --parity --random, then both SSHFS modes
+   (rerun after the previous build's binaries were replaced on the guests)
+-------------------------------------------------------------------------------
+--- ARM
+## aarch64le: PASS 229 FAIL 0 EXITS 0
+read-only SSHFS: PASS 11 FAIL 0
+writable SSHFS: PASS 2 FAIL 0
+--- x86
+## x86_64: PASS 229 FAIL 0 EXITS 0
+read-only SSHFS: PASS 11 FAIL 0
+writable SSHFS: PASS 2 FAIL 0

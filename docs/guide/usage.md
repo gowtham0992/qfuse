@@ -97,7 +97,9 @@ own time and its late answer is discarded. A descriptor whose request timed
 out should be closed and opened again. Without the launcher, set
 `QFUSE_DEADLINE=30:50`.
 
-The deadline is checked by a monitor thread, so the answer comes at the
+The deadline is checked by a monitor thread that runs at the priority of the
+most important client it is watching (never above `--max-priority`), so a
+busy system below that priority does not delay it. The answer comes at the
 deadline or a few milliseconds after it, not before. It is a bound on waiting
 for this mount, not a hard-real-time guarantee.
 

@@ -585,11 +585,25 @@ one plain POSIX call per process, with no `TimerTimeout()` and no signal.
 5. With five callbacks stuck, a priority-40 open and read of another file
    succeeds, in 2 ms (ARM) and 4 ms (x86).
 6. `qfuse-mount start --deadline 30:50` gives the same result (51 ms).
+7. With CPU-bound threads at priority 20 on every CPU, above the server's own
+   priority 10, a priority-40 `read()` still gets `ETIMEDOUT`, after 52 ms (ARM)
+   and 72 ms (x86).
 
 The verdict accepts 50 to 250 ms: never before the deadline, and up to four
 more deadlines for the monitor thread and an emulated guest. On the previous
 build, verdicts 2, 3, 4 and 6 fail because every call is still waiting.
 [Both runs](../proof/deadline-and-events.txt).
+
+Verdict 7 came from a regression run that failed once under heavy machine
+load: the deadline was never applied, rather than applied late. The monitor
+thread that answers stalled clients ran at the server's priority, 10, so any
+thread busy above that on every CPU starved it, which is exactly when a
+deadline matters. It now runs at the priority of the most important client it
+is watching: the worker that receives a request raises it, since a starved
+thread cannot raise itself, and the monitor lowers itself when no such client
+is waiting. It stays under `--max-priority` when one is set. On the previous
+build verdict 7 fails on both guests ("still waiting after 500 ms"); the same
+monitor also handles clients whose own timeouts expire. [The runs](../proof/deadline-under-load.txt).
 
 ## System log
 

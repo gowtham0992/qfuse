@@ -62,6 +62,7 @@ static dispatch_context_t *pool_block(dispatch_context_t *ctp)
         pthread_setschedprio(pthread_self(), server.ceiling);
     return dispatch_block(ctp);
 }
+static void monitor_follow(int priority);
 static int pool_handler(dispatch_context_t *ctp)
 {
     resmgr_context_t *c = &ctp->resmgr_context;
@@ -92,6 +93,7 @@ static int pool_handler(dispatch_context_t *ctp)
     payload_requests += r.payload;
     r.next = pending;
     pending = &r;
+    monitor_follow(r.priority);
     pthread_mutex_unlock(&pending_mutex);
     current_request = &r;
     fresh_attr = NULL;
@@ -130,6 +132,28 @@ static int pool_handler(dispatch_context_t *ctp)
  * It also expires queued closes. It never takes per-file or state locks,
  * invokes callbacks, or consumes SDK pulses. */
 static _Atomic int cancel_monitor_stop;
+/* The monitor answers clients that gave up and clients past the deadline, so
+ * it must run whenever they would: at the priority of the most important
+ * client it is watching, not at the server's own. Otherwise any thread busy
+ * above the server's priority starves it, and the deadline never fires. A
+ * starved thread cannot raise itself, so the worker that receives a request,
+ * which runs at the client's priority, raises the monitor; the monitor lowers
+ * itself again when no such client is waiting. Guarded by pending_mutex. */
+static pthread_t monitor_thread;
+static int monitor_running, monitor_base, monitor_now;
+static int monitor_cap(int priority)
+{
+    if (server.ceiling && priority > server.ceiling)
+        priority = server.ceiling > monitor_base ? server.ceiling : monitor_base;
+    return priority < monitor_base ? monitor_base : priority;
+}
+static void monitor_follow(int priority)
+{
+    priority = monitor_cap(priority);
+    if (monitor_running && priority > monitor_now &&
+        !pthread_setschedprio(monitor_thread, priority))
+        monitor_now = priority;
+}
 static void *cancel_monitor(void *unused)
 {
     (void)unused;
@@ -165,6 +189,12 @@ static void *cancel_monitor(void *unused)
             pthread_cond_broadcast(&payload_ready);
             qf_gate_notify(&namespace_gate);
         }
+        int wanted = monitor_base;
+        for (struct pending_request *r = pending; r; r = r->next)
+            if (!atomic_load(&r->cancelled) && monitor_cap(r->priority) > wanted)
+                wanted = monitor_cap(r->priority);
+        if (wanted < monitor_now && !pthread_setschedprio(pthread_self(), wanted))
+            monitor_now = wanted;
         pthread_mutex_unlock(&pending_mutex);
         struct timespec pause = {0, pause_ns < 500000 ? 500000 : pause_ns};
         nanosleep(&pause, NULL);
@@ -197,13 +227,24 @@ static int serve_pool(unsigned workers)
     pthread_t monitor, releaser;
     release_stop = 0;
     atomic_store(&cancel_monitor_stop, 0);
+    struct sched_param own;
+    int policy;
+    pthread_getschedparam(pthread_self(), &policy, &own);
+    pthread_mutex_lock(&pending_mutex);
+    monitor_base = monitor_now = own.sched_priority;
     int monitor_error = pthread_create(&monitor, NULL, cancel_monitor, NULL);
+    monitor_thread = monitor;
+    monitor_running = !monitor_error;
+    pthread_mutex_unlock(&pending_mutex);
     if (monitor_error) {
         thread_pool_destroy(pool);
         return -monitor_error;
     }
     int release_error = pthread_create(&releaser, NULL, release_worker, NULL);
     if (release_error) {
+        pthread_mutex_lock(&pending_mutex);
+        monitor_running = 0;
+        pthread_mutex_unlock(&pending_mutex);
         atomic_store(&cancel_monitor_stop, 1);
         pthread_join(monitor, NULL);
         thread_pool_destroy(pool);
@@ -213,6 +254,9 @@ static int serve_pool(unsigned workers)
         int e = errno;
         thread_pool_destroy(pool);
         stop_release_worker(releaser);
+        pthread_mutex_lock(&pending_mutex);
+        monitor_running = 0;
+        pthread_mutex_unlock(&pending_mutex);
         atomic_store(&cancel_monitor_stop, 1);
         pthread_join(monitor, NULL);
         return -e;
@@ -238,6 +282,9 @@ static int serve_pool(unsigned workers)
         pthread_cond_wait(&pool_drained, &pool_mutex);
     pthread_mutex_unlock(&pool_mutex);
     stop_release_worker(releaser);
+    pthread_mutex_lock(&pending_mutex);
+    monitor_running = 0;
+    pthread_mutex_unlock(&pending_mutex);
     atomic_store(&cancel_monitor_stop, 1);
     pthread_join(monitor, NULL);
     if (e)

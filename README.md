@@ -65,7 +65,7 @@ is tested on QNX 8.0.
 | The SSH server behind a mount stops answering | A reader gives up at its own deadline while the callback is still stuck. Other files keep working; status and stop still answer, because they do not go through the mount. |
 | A busy filesystem shares one CPU with two 1 kHz loops | Callbacks run at their clients' priority (10 here). The priority-10 loop falls about 2 ms behind; the priority-60 loop stays within 0.5 ms of its quiet value, also while a callback is stalled and when the filesystem is killed. |
 | A priority-55 thread reads from a mount beside a priority-50 1 kHz loop | By default the filesystem's work runs at 55, as on any QNX resource manager, and the loop falls about 2 ms behind. With `--max-priority 20` that work runs at 20 and the loop stays within 0.5 ms of its quiet value and misses no turn. |
-| An unmodified program at priority 40 calls `read()`, `stat()` or `open()` on a filesystem that has stopped answering | With `--deadline 30:50` it gets `ETIMEDOUT` after 51 to 53 ms; a priority-10 reader keeps waiting, other files keep working, and the event is in `slog2info -b qfuse` with the client's process ID. |
+| An unmodified program at priority 40 calls `read()`, `stat()` or `open()` on a filesystem that has stopped answering | With `--deadline 30:50` it gets `ETIMEDOUT` after 51 to 53 ms, and still within 72 ms while priority-20 threads keep every CPU busy; a priority-10 reader keeps waiting, other files keep working, and the event is in `slog2info -b qfuse` with the client's process ID. |
 
 How each was measured, and what it does not show, is in
 [verification](docs/guide/verification.md).

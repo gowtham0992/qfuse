@@ -11,10 +11,15 @@
  * filesystem without the variable: the priority-40 read is still blocked
  * after half a second.
  *
+ * The deadline must also hold on a busy system: with CPU-bound threads at
+ * priority 20 on every CPU, which outrank the filesystem's own priority 10,
+ * the priority-40 read() still gets ETIMEDOUT in the same window.
+ *
  * The filesystem is busy_fs.c: reads of /stall*, getattr of /stallattr* and
  * open of /stallopen* block until the test ends. Each probe is a separate
  * process doing one plain POSIX call, with no timeout and no signal handler.
  */
+#include <pthread.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -153,6 +158,40 @@ static void probe(int slot, enum kind kind, int priority, const char *name)
     probes[slot].done = 1;
     _exit(0);
 }
+/* CPU-bound threads at PRIORITY, one per CPU, for MS milliseconds, in a child
+ * process. Returns its pid. */
+static int64_t hog_ms;
+static void *spin(void *unused)
+{
+    (void)unused;
+    int64_t end = now_ms() + hog_ms;
+    while (now_ms() < end) {
+    }
+    return NULL;
+}
+static pid_t hog(int priority, int64_t ms)
+{
+    pid_t child = fork();
+    CHECK(child >= 0);
+    if (child)
+        return child;
+    hog_ms = ms;
+    long cpus = sysconf(_SC_NPROCESSORS_ONLN);
+    pthread_t threads[64];
+    pthread_attr_t attr;
+    struct sched_param param = {.sched_priority = priority};
+    pthread_attr_init(&attr);
+    pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+    pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+    pthread_attr_setschedparam(&attr, &param);
+    int n = 0;
+    for (; n < cpus && n < 64; n++)
+        if (pthread_create(&threads[n], &attr, spin, NULL))
+            _exit(3);
+    while (n--)
+        pthread_join(threads[n], NULL);
+    _exit(0);
+}
 static void start_server(const char *deadline)
 {
     server = fork();
@@ -260,6 +299,23 @@ int main(void)
     end_server();
     wait_gone();
 
+    /* A busy system: priority-20 threads on every CPU, above the server's own
+     * priority 10. This process runs above them to keep the test moving. */
+    start_server("30:50");
+    wait_mounted();
+    struct sched_param above = {.sched_priority = 45}, back = {.sched_priority = 10};
+    CHECK(!sched_setscheduler(0, SCHED_RR, &above));
+    pid_t load = hog(20, 2 * STILL_WAITING_MS);
+    nap(100);
+    probe(7, READ, 40, "stall-busy");
+    nap(STILL_WAITING_MS);
+    report("deadline 30:50, priority-20 load, priority-40 read()", 7);
+    CHECK(waitpid(load, NULL, 0) == load);
+    CHECK(!sched_setscheduler(0, SCHED_RR, &back));
+    end_children();
+    end_server();
+    wait_gone();
+
     /* The same deadline through the launcher. */
     int started = launcher("start");
     launched = !started;
@@ -291,8 +347,10 @@ int main(void)
     int through = !started && timed_out(6);
     printf("%s qfuse-mount start --deadline 30:50 sets the same deadline\n",
            through ? "PASS" : "FAIL");
+    printf("%s so it does with priority-20 threads keeping every CPU busy\n",
+           timed_out(7) ? "PASS" : "FAIL");
     alarm(0);
-    return control && timed_out(1) && timed_out(2) && timed_out(3) && timed_out(5) && low_waits &&
+    return control && timed_out(1) && timed_out(2) && timed_out(3) && timed_out(5) && timed_out(7) && low_waits &&
                    alive && through
                ? 0
                : 1;

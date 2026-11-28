@@ -20,7 +20,13 @@ if [[ ! -f "$target_root/client_ed25519" ]]; then
 fi
 cd "$target_root"
 if [[ ! -f local/options ]]; then
-    mkqnximage --type=qemu --arch="$QFUSE_ARCH" --hostname=qfuse-target --cpu="$QFUSE_TARGET_CPUS" --ram=512M
+    # A new directory holds only the key pair made above; mkqnximage refuses a
+    # directory that is not empty unless told it is intended.
+    force=()
+    if [[ -z $(find . -mindepth 1 ! -name client_ed25519 ! -name client_ed25519.pub -print -quit) ]]; then
+        force=(--force)
+    fi
+    mkqnximage "${force[@]}" --type=qemu --arch="$QFUSE_ARCH" --hostname=qfuse-target --cpu="$QFUSE_TARGET_CPUS" --ram=512M
 fi
 mkdir -p local/snippets
 printf '[perms=0755] /usr/bin/qfuse-test-core=%s/test-core\n' "$artifact_root" > local/snippets/ifs_files.qfuse

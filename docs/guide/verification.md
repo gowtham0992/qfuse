@@ -723,7 +723,7 @@ It found three crash-ordering problems in the exFAT driver itself, all of which
 | --- | --- | ---: | ---: |
 | Shrinking a file | The entry records more data than its cluster chain holds; reading the file fails with `EIO` | 8 of 400 kills | 0 of 400 |
 | Writing an entry for a new or grown file or directory | The entry points to a cluster the bitmap marks free | 2 of 400 | 0 of 400 |
-| Rename | The file is under neither name | 1 of 400 | 1 of 400 |
+| Rename | The file is under neither name | 1 of 400 | 2 of 400 |
 
 The counts are from one 200-kill run per guest for each driver build, with the
 same seed. `patches/exfat-crash-order.patch` reorders the writes for the first
@@ -735,10 +735,14 @@ the reverse order would briefly leave two names sharing one file's clusters, so
 that deleting either later would damage the other. It needs a design change in
 the driver, not a reordering.
 
-Under real Linux FUSE, with the same driver source and no QFuse involved, an
-interrupted shrink left the same unrepairable error after 2 of 52 interrupted
-truncates, and none with the patch; an interrupted rename also lost a file. So
-these are properties of the driver, which QFuse runs unchanged.
+Under real Linux FUSE, with the same driver source and no QFuse involved, each
+of the three can be produced every time by stopping the driver with gdb between
+its two writes and killing it there; with the patch, the two it covers leave a
+clean volume instead, including a file truncated to zero. In a random-kill loop
+under Linux, an interrupted shrink also left the unrepairable error after 2 of
+52 interrupted truncates, and an interrupted rename lost a file. So these are
+properties of the driver, which QFuse runs unchanged. The two fixes are
+written as two small commits on the driver's current master.
 
 The test checks itself with `--corrupt`, which changes one byte of a completed
 file inside the image after the first kill: the campaign reports that file as

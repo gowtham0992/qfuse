@@ -1,6 +1,8 @@
---- a/libexfat/cluster.c	2026-11-28 01:16:34
-+++ b/libexfat/cluster.c	2026-11-28 01:16:34
-@@ -419,7 +419,26 @@
+diff --git a/libexfat/cluster.c b/libexfat/cluster.c
+index 4ee6135..19cf7ad 100644
+--- a/libexfat/cluster.c
++++ b/libexfat/cluster.c
+@@ -419,7 +419,31 @@ int exfat_truncate(struct exfat* ef, struct exfat_node* node, uint64_t size,
  	if (c1 < c2)
  		rc = grow_file(ef, node, c1, c2 - c1);
  	else if (c1 > c2)
@@ -8,14 +10,19 @@
 +		/* Write the smaller size before cutting the cluster chain. If the
 +		   process dies in between, the volume is left with a few clusters
 +		   that nothing uses instead of an entry that points past the end of
-+		   its chain, which fsck cannot repair. */
++		   its chain, which fsck cannot repair. An empty file has no start
++		   cluster, so the entry written first must not keep it either. */
 +		const uint64_t old_size = node->size;
 +		const uint64_t old_valid_size = node->valid_size;
++		const cluster_t old_start_cluster = node->start_cluster;
 +
 +		node->size = size;
 +		node->valid_size = MIN(node->valid_size, size);
++		if (c2 == 0)
++			node->start_cluster = EXFAT_CLUSTER_FREE;
 +		node->is_dirty = true;
 +		rc = exfat_flush_node(ef, node);
++		node->start_cluster = old_start_cluster;
 +		if (rc != 0)
 +		{
 +			node->size = old_size;
@@ -27,19 +34,28 @@
  
  	if (rc != 0)
  		return rc;
---- a/libexfat/node.c	2026-11-28 01:16:34
-+++ b/libexfat/node.c	2026-11-28 01:16:34
-@@ -642,6 +642,13 @@
- 	if (node->parent == NULL)
- 		return 0; /* do not flush unlinked node */
+diff --git a/libexfat/node.c b/libexfat/node.c
+index 88b1357..fcd4f0e 100644
+--- a/libexfat/node.c
++++ b/libexfat/node.c
+@@ -668,13 +668,19 @@ int exfat_flush_node(struct exfat* ef, struct exfat_node* node)
+ 	/* name hash remains unchanged, no need to recalculate it */
  
-+	/* The clusters bitmap first: if the process dies before the entry is
-+	   written, clusters are marked used that nothing points to yet, which is
-+	   harmless, rather than an entry pointing to clusters marked free. */
+ 	meta1->checksum = exfat_calc_checksum(entries, 1 + node->continuations);
++	/* Write the clusters bitmap before the entry that uses it. If the process
++	   dies in between, clusters are marked used that nothing refers to yet,
++	   rather than the entry pointing to clusters that are marked free. */
 +	rc = exfat_flush(ef);
 +	if (rc != 0)
 +		return rc;
-+
- 	rc = read_entries(ef, node->parent, entries, 1 + node->continuations,
+ 	rc = write_entries(ef, node->parent, entries, 1 + node->continuations,
  			node->entry_offset);
  	if (rc != 0)
+ 		return rc;
+ 
+ 	node->is_dirty = false;
+-	return exfat_flush(ef);
++	return 0;
+ }
+ 
+ static int erase_entries(struct exfat* ef, struct exfat_node* dir, int n,

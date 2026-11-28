@@ -157,68 +157,75 @@ INFO findings: 0 (volumes exfatfsck -p could not repair: 0; completed operations
 PASS 200 kills of the exFAT driver at random points: every volume was repaired to a clean check and every completed operation was kept
 exit 0
 
-3. The driver WITH exfat-crash-order.patch as committed (shrink order, and the
-   bitmap written before any file or directory entry)
+3. The driver WITH exfat-crash-order.patch as committed: the smaller size is
+   written before the chain is cut (and, for a file that becomes empty, without
+   its start cluster), and exfat_flush_node() writes the bitmap before the entry
+   instead of after it. The patch is the same diff as the branch offered upstream.
 -------------------------------------------------------------------------------
 These two runs printed one combined verdict; the committed test prints the volume
 verdict and the kept-operations verdict separately (section 4 shows that output).
 --- ARM
-INFO round 10: 224 operations completed so far; 0 of 10 volumes needed repair; 39 files and directories on the volume
-INFO round 20: 400 operations completed so far; 0 of 20 volumes needed repair; 70 files and directories on the volume
-INFO round 30: 611 operations completed so far; 0 of 30 volumes needed repair; 114 files and directories on the volume
-INFO round 40: 835 operations completed so far; 0 of 40 volumes needed repair; 154 files and directories on the volume
-INFO round 50: 1107 operations completed so far; 0 of 50 volumes needed repair; 159 files and directories on the volume
-INFO round 60: 1400 operations completed so far; 0 of 60 volumes needed repair; 158 files and directories on the volume
-INFO round 70: 1664 operations completed so far; 0 of 70 volumes needed repair; 159 files and directories on the volume
-INFO round 80: 1939 operations completed so far; 0 of 80 volumes needed repair; 157 files and directories on the volume
-INFO round 90: 2180 operations completed so far; 0 of 90 volumes needed repair; 160 files and directories on the volume
-INFO round 100: 2413 operations completed so far; 0 of 100 volumes needed repair; 159 files and directories on the volume
-INFO round 110: 2635 operations completed so far; 0 of 110 volumes needed repair; 159 files and directories on the volume
-INFO round 120: 2874 operations completed so far; 0 of 120 volumes needed repair; 155 files and directories on the volume
-INFO round 130: 3163 operations completed so far; 0 of 130 volumes needed repair; 159 files and directories on the volume
-INFO round 140: 3395 operations completed so far; 0 of 140 volumes needed repair; 159 files and directories on the volume
-INFO round 150: 3595 operations completed so far; 0 of 150 volumes needed repair; 158 files and directories on the volume
-INFO round 160: 3850 operations completed so far; 0 of 160 volumes needed repair; 159 files and directories on the volume
-INFO round 170: 4084 operations completed so far; 0 of 170 volumes needed repair; 144 files and directories on the volume
-FINDING round 171: rename of f031 to d631/f576 left neither name (rename f031 to d631/f576 in progress)
-INFO round 180: 4263 operations completed so far; 0 of 180 volumes needed repair; 51 files and directories on the volume
-INFO round 190: 4543 operations completed so far; 0 of 190 volumes needed repair; 98 files and directories on the volume
-INFO round 200: 4738 operations completed so far; 0 of 200 volumes needed repair; 130 files and directories on the volume
-INFO 200 kills in 644 s; 4738 operations completed and kept (867 of the files synced before closing); recovery including both checks: average 799 ms, slowest 1656 ms
+INFO round 10: 238 operations completed so far; 0 of 10 volumes needed repair; 41 files and directories on the volume
+INFO round 20: 440 operations completed so far; 0 of 20 volumes needed repair; 72 files and directories on the volume
+FINDING round 28: rename of d420/d361 to d420/d097 left neither name (rename d420/d361 to d420/d097 in progress)
+INFO round 30: 662 operations completed so far; 0 of 30 volumes needed repair; 5 files and directories on the volume
+INFO round 40: 874 operations completed so far; 0 of 40 volumes needed repair; 36 files and directories on the volume
+FINDING round 46: rename of d184/d963/f264 to d539/f593 left neither name (rename d184/d963/f264 to d539/f593 in progress)
+INFO round 50: 1157 operations completed so far; 0 of 50 volumes needed repair; 26 files and directories on the volume
+INFO round 60: 1447 operations completed so far; 0 of 60 volumes needed repair; 66 files and directories on the volume
+INFO round 70: 1721 operations completed so far; 0 of 70 volumes needed repair; 122 files and directories on the volume
+INFO round 80: 2025 operations completed so far; 0 of 80 volumes needed repair; 143 files and directories on the volume
+INFO round 90: 2268 operations completed so far; 0 of 90 volumes needed repair; 154 files and directories on the volume
+INFO round 100: 2513 operations completed so far; 0 of 100 volumes needed repair; 158 files and directories on the volume
+INFO round 110: 2734 operations completed so far; 0 of 110 volumes needed repair; 159 files and directories on the volume
+INFO round 120: 2990 operations completed so far; 0 of 120 volumes needed repair; 160 files and directories on the volume
+INFO round 130: 3293 operations completed so far; 0 of 130 volumes needed repair; 159 files and directories on the volume
+INFO round 140: 3537 operations completed so far; 0 of 140 volumes needed repair; 159 files and directories on the volume
+INFO round 150: 3754 operations completed so far; 0 of 150 volumes needed repair; 159 files and directories on the volume
+INFO round 160: 4013 operations completed so far; 0 of 160 volumes needed repair; 158 files and directories on the volume
+INFO round 170: 4257 operations completed so far; 0 of 170 volumes needed repair; 151 files and directories on the volume
+INFO round 180: 4452 operations completed so far; 0 of 180 volumes needed repair; 159 files and directories on the volume
+INFO round 190: 4753 operations completed so far; 0 of 190 volumes needed repair; 154 files and directories on the volume
+INFO round 200: 4966 operations completed so far; 0 of 200 volumes needed repair; 159 files and directories on the volume
+INFO 200 kills in 861 s; 4966 operations completed and kept (916 of the files synced before closing); recovery including both checks: average 990 ms, slowest 2423 ms
 INFO exfatfsck -n found errors after 0 of 200 kills; exfatfsck -p repaired 0 of them
-INFO operation in progress at the kill: create 148 (completed 13) unlink 30 (completed 25) rename 11 (completed 0) truncate 10 (completed 10) rmdir 1 (completed 0); half-written new files removed: 126; truncates left at neither size: 0
+INFO operation in progress at the kill: create 147 (completed 15) unlink 29 (completed 25) rename 7 (completed 3) truncate 11 (completed 7) rmdir 1 (completed 0); half-written new files removed: 130; truncates left at neither size: 0
 INFO client processes left stopped after SIGKILL (a QNX effect, see the round's INFO line): 0
-INFO findings: 1 (volumes exfatfsck -p could not repair: 0; completed operations lost or changed: 1)
-FAIL 200 kills of the exFAT driver at random points: every volume was repaired to a clean check and every completed operation was kept
+INFO findings: 2 (volumes exfatfsck -p could not repair: 0; completed operations lost or changed: 2)
+PASS 200 kills of the exFAT driver at random points: exfatfsck -p brought every volume back to a clean check
+FAIL every operation that had completed before a kill was still there afterwards
 exit 1
 --- x86
-INFO round 10: 230 operations completed so far; 0 of 10 volumes needed repair; 31 files and directories on the volume
-INFO round 20: 411 operations completed so far; 0 of 20 volumes needed repair; 68 files and directories on the volume
-INFO round 30: 621 operations completed so far; 0 of 30 volumes needed repair; 114 files and directories on the volume
-INFO round 40: 851 operations completed so far; 0 of 40 volumes needed repair; 150 files and directories on the volume
-INFO round 50: 1126 operations completed so far; 0 of 50 volumes needed repair; 159 files and directories on the volume
-INFO round 60: 1417 operations completed so far; 0 of 60 volumes needed repair; 158 files and directories on the volume
-INFO round 70: 1682 operations completed so far; 0 of 70 volumes needed repair; 159 files and directories on the volume
-INFO round 80: 1958 operations completed so far; 0 of 80 volumes needed repair; 157 files and directories on the volume
-INFO round 90: 2195 operations completed so far; 0 of 90 volumes needed repair; 159 files and directories on the volume
-INFO round 100: 2422 operations completed so far; 0 of 100 volumes needed repair; 159 files and directories on the volume
-INFO round 110: 2637 operations completed so far; 0 of 110 volumes needed repair; 159 files and directories on the volume
-INFO round 120: 2877 operations completed so far; 0 of 120 volumes needed repair; 159 files and directories on the volume
-INFO round 130: 3168 operations completed so far; 0 of 130 volumes needed repair; 159 files and directories on the volume
-INFO round 140: 3410 operations completed so far; 0 of 140 volumes needed repair; 156 files and directories on the volume
-INFO round 150: 3615 operations completed so far; 0 of 150 volumes needed repair; 159 files and directories on the volume
-INFO round 160: 3872 operations completed so far; 0 of 160 volumes needed repair; 157 files and directories on the volume
-INFO round 170: 4113 operations completed so far; 0 of 170 volumes needed repair; 151 files and directories on the volume
-INFO round 177: client 46698518 is still stopped after SIGKILL; going on without it
-INFO round 180: 4294 operations completed so far; 0 of 180 volumes needed repair; 159 files and directories on the volume
-INFO round 190: 4590 operations completed so far; 0 of 190 volumes needed repair; 154 files and directories on the volume
-INFO round 200: 4787 operations completed so far; 0 of 200 volumes needed repair; 159 files and directories on the volume
-INFO 200 kills in 556 s; 4787 operations completed and kept (819 of the files synced before closing); recovery including both checks: average 745 ms, slowest 11690 ms
+INFO round 10: 248 operations completed so far; 0 of 10 volumes needed repair; 43 files and directories on the volume
+INFO round 17: client 4943890 is still stopped after SIGKILL; going on without it
+INFO round 20: 454 operations completed so far; 0 of 20 volumes needed repair; 71 files and directories on the volume
+INFO round 30: 676 operations completed so far; 0 of 30 volumes needed repair; 119 files and directories on the volume
+INFO round 40: 916 operations completed so far; 0 of 40 volumes needed repair; 159 files and directories on the volume
+INFO round 50: 1216 operations completed so far; 0 of 50 volumes needed repair; 159 files and directories on the volume
+INFO round 60: 1522 operations completed so far; 0 of 60 volumes needed repair; 157 files and directories on the volume
+INFO round 70: 1808 operations completed so far; 0 of 70 volumes needed repair; 159 files and directories on the volume
+INFO round 80: 2096 operations completed so far; 0 of 80 volumes needed repair; 159 files and directories on the volume
+INFO round 90: 2367 operations completed so far; 0 of 90 volumes needed repair; 160 files and directories on the volume
+INFO round 100: 2628 operations completed so far; 0 of 100 volumes needed repair; 159 files and directories on the volume
+INFO round 110: 2861 operations completed so far; 0 of 110 volumes needed repair; 159 files and directories on the volume
+INFO round 118: client 10801173 is still stopped after SIGKILL; going on without it
+INFO round 120: 3120 operations completed so far; 0 of 120 volumes needed repair; 159 files and directories on the volume
+INFO round 130: 3441 operations completed so far; 0 of 130 volumes needed repair; 158 files and directories on the volume
+INFO round 140: 3700 operations completed so far; 0 of 140 volumes needed repair; 157 files and directories on the volume
+INFO round 150: 3926 operations completed so far; 0 of 150 volumes needed repair; 159 files and directories on the volume
+INFO round 160: 4200 operations completed so far; 0 of 160 volumes needed repair; 160 files and directories on the volume
+INFO round 170: 4459 operations completed so far; 0 of 170 volumes needed repair; 154 files and directories on the volume
+INFO round 180: 4664 operations completed so far; 0 of 180 volumes needed repair; 158 files and directories on the volume
+INFO round 190: 4961 operations completed so far; 0 of 190 volumes needed repair; 154 files and directories on the volume
+INFO round 198: client 15425559 is still stopped after SIGKILL; going on without it
+INFO round 200: 5186 operations completed so far; 0 of 200 volumes needed repair; 157 files and directories on the volume
+INFO 200 kills in 764 s; 5186 operations completed and kept (901 of the files synced before closing); recovery including both checks: average 1114 ms, slowest 11949 ms
 INFO exfatfsck -n found errors after 0 of 200 kills; exfatfsck -p repaired 0 of them
-INFO operation in progress at the kill: create 152 (completed 18) unlink 18 (completed 16) rename 9 (completed 1) truncate 17 (completed 11) mkdir 1 (completed 0) rmdir 1 (completed 0); half-written new files removed: 127; truncates left at neither size: 0
-INFO client processes left stopped after SIGKILL (a QNX effect, see the round's INFO line): 1
+INFO operation in progress at the kill: create 151 (completed 13) unlink 26 (completed 18) rename 8 (completed 1) truncate 12 (completed 6); half-written new files removed: 129; truncates left at neither size: 0
+INFO client processes left stopped after SIGKILL (a QNX effect, see the round's INFO line): 3
 INFO findings: 0 (volumes exfatfsck -p could not repair: 0; completed operations lost or changed: 0)
-PASS 200 kills of the exFAT driver at random points: every volume was repaired to a clean check and every completed operation was kept
+PASS 200 kills of the exFAT driver at random points: exfatfsck -p brought every volume back to a clean check
+PASS every operation that had completed before a kill was still there afterwards
 exit 0
 
 4. The control: test-exfat-campaign --kills 3 --seed 1 --corrupt changes one byte of
@@ -288,3 +295,78 @@ driver had just been killed (pidin: STOPPED, flags 0x490806a0, no pending signal
 idle test of SIGSTOP then SIGKILL on a plain process ends it every time. The campaign
 now reads its client's reports without blocking for at most 10 s and goes on; each
 case is printed ("still stopped after SIGKILL") and counted. Not investigated further.
+
+7. Deterministic reproductions under Linux FUSE, no QFuse involved
+-------------------------------------------------------------------------------
+Debian 12 (Linux 6.8, libfuse 2.9.9), upstream master a3ce789 and the same with
+the patch, an 8 MiB image on a loop device. gdb stops the driver between two
+writes and kills it with SIGKILL (tests/exfat-linux-repro/all.sh). "first entry write" is the
+first exfat_flush_node() of the truncate; with the patch, "before the chain is
+cut" is the shrink_file() call after the new entry is written.
+9dfc190 Write the clusters bitmap before the entry that uses it.
+== master
+--- truncate to 4096, stopped at the first entry write of the truncate
+exfatfsck -n:
+  ERROR: file 'a' has invalid cluster 0xffffffff.
+  File system checking finished. ERRORS FOUND: 1, FIXED: 0.
+exfatfsck -p:
+  ERROR: file 'a' has invalid cluster 0xffffffff.
+  File system checking finished. ERRORS FOUND: 1, FIXED: 0.
+after remount: a is 69632 bytes; reading it: fails
+--- truncate to 0, stopped at the first entry write of the truncate
+exfatfsck -n:
+  ERROR: file 'a' has invalid cluster 0x0.
+  File system checking finished. ERRORS FOUND: 1, FIXED: 0.
+exfatfsck -p:
+  ERROR: file 'a' has invalid cluster 0x0.
+  File system checking finished. ERRORS FOUND: 1, FIXED: 0.
+after remount: a is 69632 bytes; reading it: fails
+--- new file, stopped at node.c:677 (between the bitmap and the entry)
+exfatfsck -n:
+  ERROR: cluster 0x6 of file 'new.bin' is not allocated.
+  ERROR: cluster 0x7 of file 'new.bin' is not allocated.
+  ERROR: cluster 0x8 of file 'new.bin' is not allocated.
+--- rename, stopped between erasing the old entry and writing the new one
+exfatfsck -n:
+  Totally 1 directories and 0 files.
+  File system checking finished. No errors found.
+after remount, dir holds: []
+--- upstream CI test
+exit 0
+== fixed
+--- truncate to 4096, stopped at the first entry write of the truncate
+exfatfsck -n:
+  File system checking finished. No errors found.
+exfatfsck -p:
+  File system checking finished. No errors found.
+after remount: a is 69632 bytes; reading it: ok
+--- truncate to 4096, stopped after the new size is written, before the chain is cut
+exfatfsck -n:
+  File system checking finished. No errors found.
+exfatfsck -p:
+  File system checking finished. No errors found.
+after remount: a is 4096 bytes; reading it: ok
+--- truncate to 0, stopped at the first entry write of the truncate
+exfatfsck -n:
+  File system checking finished. No errors found.
+exfatfsck -p:
+  File system checking finished. No errors found.
+after remount: a is 69632 bytes; reading it: ok
+--- truncate to 0, stopped after the new size is written, before the chain is cut
+exfatfsck -n:
+  File system checking finished. No errors found.
+exfatfsck -p:
+  File system checking finished. No errors found.
+after remount: a is 0 bytes; reading it: ok
+--- new file, stopped at node.c:677 (between the bitmap and the entry)
+exfatfsck -n:
+  File system checking finished. No errors found.
+exfatfsck -p:
+  File system checking finished. No errors found.
+--- rename, stopped between erasing the old entry and writing the new one
+exfatfsck -n:
+  Totally 1 directories and 0 files.
+  File system checking finished. No errors found.
+after remount, dir holds: []
+--- upstream CI test
+exit 0

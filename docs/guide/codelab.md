@@ -37,6 +37,7 @@ First find out which processor your target has: run `uname -m` on it. A
 laptop's QEMU guest is usually `x86_64`; use `aarch64le` for an ARM target.
 Then, from the top of this repository on the host:
 
+<!-- run: host -->
 ```sh
 export QNX_SDP_ROOT="${QNX_SDP_ROOT:-$HOME/qnx800}"   # where your SDP is installed
 source "$QNX_SDP_ROOT/qnxsdp-env.sh"
@@ -57,6 +58,7 @@ FUSE headers, a `fuse3.pc` file for pkg-config, and the target tools
 
 Fetch the driver and look at what it asks of FUSE:
 
+<!-- run: host -->
 ```sh
 python3 scripts/fetch-exfat.py
 mkdir -p /tmp/exfat && tar -xzf .cache/exfat-1.4.0.tar.gz -C /tmp/exfat --strip-components=1
@@ -70,6 +72,7 @@ libfuse function provided, the `-s` switch, and one file that stops on an
 unknown platform: `libexfat/platform.h`. That last line is the whole port, as
 step 4 shows. To see the same things by hand:
 
+<!-- run: host -->
 ```sh
 sed -n '/^static struct fuse_operations/,/^};/p' fuse/main.c
 grep -n 'fuse_main\|"-s"' fuse/main.c
@@ -92,6 +95,7 @@ to add locking to code you did not write.
 The driver normally generates a `config.h` with autoconf. Three definitions are
 all it contains that matter here:
 
+<!-- run: host -->
 ```sh
 cat > libexfat/config.h <<'EOF'
 #define PACKAGE "exfat"
@@ -107,6 +111,7 @@ qcc -Vgcc_nto$QFUSE_ARCH -std=gnu99 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Ilibex
 
 It stops here:
 
+<!-- run: error -->
 ```text
 libexfat/platform.h:70:2: error: #error Unknown platform
 ```
@@ -115,6 +120,7 @@ That is the entire port. The driver needs to know the byte order and how to
 swap bytes, and has a branch per operating system. Add one for QNX, just above
 the `#else`:
 
+<!-- run: file: libexfat/platform.h -->
 ```c
 #elif defined(__QNXNTO__)
 
@@ -133,6 +139,7 @@ all). This exact change was later
 checkout of its current development branch needs no patch; the 1.4.0 release
 used here predates it.
 
+<!-- run: host -->
 ```sh
 patch -p1 < "$QFUSE_REPO/patches/exfat-qnx.patch"
 qcc -Vgcc_nto$QFUSE_ARCH -std=gnu99 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Ilibexfat \
@@ -154,6 +161,7 @@ Copy the three programs and the launcher to a directory on the target. From
 root (for example `root@192.168.1.50`, or a host alias from your SSH
 configuration):
 
+<!-- run: host -->
 ```sh
 TARGET=root@<address of your target>
 ssh "$TARGET" mkdir -p /data/qfuse
@@ -162,6 +170,7 @@ scp mount.exfat-fuse mkexfatfs exfatfsck "$QFUSE_INSTALL_PREFIX/bin/qfuse-mount"
 
 Then, in a root shell on QNX:
 
+<!-- run: qnx -->
 ```sh
 cd /data/qfuse
 dd if=/dev/zero of=card.img bs=1024k count=32
@@ -180,6 +189,7 @@ creates `/dev/lo0`, and you mount `/dev/lo0` in place of `card.img`.
 
 ## 6. Look at what you made (2 min)
 
+<!-- run: qnx -->
 ```sh
 pidin -p mount.exfat-fuse
 ./qfuse-mount status /data/card
@@ -197,6 +207,7 @@ needs one more thing than a network filesystem does: after a crash the volume
 should be checked before anyone writes to it again. So start the mount with a
 supervisor and tell it what to run before each restart:
 
+<!-- run: qnx -->
 ```sh
 ./qfuse-mount stop /data/card
 ./qfuse-mount start --restart --check "/data/qfuse/exfatfsck -p /data/qfuse/card.img" \
@@ -231,6 +242,7 @@ QFuse ends that wait even though the stuck callback has not returned.
 
 ## 8. Stop cleanly, and check the result elsewhere (2 min)
 
+<!-- run: qnx -->
 ```sh
 ./qfuse-mount stop /data/card
 ```
@@ -239,6 +251,7 @@ A graceful stop lets the driver write its allocation bitmap and directory
 entries. Copy `card.img` back to the host and let another exFAT implementation
 judge it. On Linux, with the `exfatprogs` package:
 
+<!-- run: host -->
 ```sh
 scp "$TARGET":/data/qfuse/card.img .
 fsck.exfat -n card.img

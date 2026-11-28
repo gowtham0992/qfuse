@@ -1,0 +1,345 @@
+Seeded random operations compared with QNX's own filesystem
+(tests/test_random_ops.c, tests/test_parity.c, tests/faulty_truncate.c)
+Recorded 2026-11-27 on the QNX 8.0.0 guests (aarch64le and x86_64, QEMU, 4 CPUs).
+
+1. BEFORE: the previous library (commit 45edc98) with the new tests
+-------------------------------------------------------------------------------
+test-parity runs each reduced case natively and through a passthrough mount;
+test-random-ops --seed 1 --seeds 1 --ops 2000 stops at the first difference
+and reduces it.
+--- ARM
+FAIL unlink of a directory
+     natively:          unlink(d) EPERM;
+     through the mount: unlink(d) EISDIR;
+FAIL a file named with a trailing / or /.
+     natively:          open(f/) ENOTDIR; stat(f/.) ENOTDIR; chmod(f/.) ENOTDIR; unlink(f/) ENOTDIR; open(f/., O_CREAT|O_EXCL) ENOTDIR; f is a file 0644 owner 0;
+     through the mount: open(f/) done; stat(f/.) ok; chmod(f/.) ok; unlink(f/) ok; open(f/., O_CREAT|O_EXCL) done; f is a file 0644 owner 0;
+FAIL a new name with a trailing / or /.
+     natively:          open(n/, O_CREAT) ENOTDIR; open(n/., O_CREAT) ENOENT; symlink at n/ ENOTDIR; symlink at n/. ENOENT; n is absent;
+     through the mount: open(n/, O_CREAT) done; open(n/., O_CREAT) done; symlink at n/ EEXIST; symlink at n/. EEXIST; n is a file 0644 owner 0;
+FAIL a symlink named with a trailing /
+     natively:          lstat(lf/) ENOTDIR; lstat(ld/) ok; which is the directory; readlink(lz/) ENOENT; readlink(f/) ENOTDIR; unlink(ld/) EPERM; mkdir(ld/) EEXIST; mkdir(lz/) ok; zz is a directory 0755 owner 0; rmdir(ld) ENOTDIR; rmdir(ld/) ok; d is absent; ld is a link 0777 owner 0;
+     through the mount: lstat(lf/) ok; lstat(ld/) ok; which is the link; readlink(lz/) done; readlink(f/) EINVAL; unlink(ld/) ok; mkdir(ld/) ok; mkdir(lz/) EEXIST; zz is absent; rmdir(ld) ok; rmdir(ld/) ENOENT; d is a directory 0755 owner 0; ld is absent;
+FAIL rmdir of dir/.
+     natively:          rmdir(d/.) EINVAL; rmdir(n/.) ENOENT; rmdir(f/.) ENOTDIR; rmdir(d/) ok;
+     through the mount: rmdir(d/.) ok; rmdir(n/.) ENOENT; rmdir(f/.) ENOTDIR; rmdir(d/) ENOENT;
+FAIL no sticky bit on a new file
+     natively:          open(f, O_CREAT, 01777) done; f is a file 0755 owner 0; mkdir(d, 01777) ok; d is a directory 1755 owner 0;
+     through the mount: open(f, O_CREAT, 01777) done; f is a file 1755 owner 0; mkdir(d, 01777) ok; d is a directory 1755 owner 0;
+FAIL a symlink belongs to the user who made it
+     natively:          symlink as user 1000 ok; l is a link 0777 owner 1000;
+     through the mount: symlink as user 1000 ok; l is a link 0777 owner 0;
+FAIL EEXIST and ENOENT come before EACCES
+     natively:          mkdir(d/f) EEXIST; unlink(d/n) ENOENT; rmdir(d/n) ENOENT; symlink at d/f EEXIST; rename(d/n, d/m) ENOENT; open(d/f, O_CREAT|O_RDWR) done; open(d/n, O_CREAT) EACCES; unlink(d/f) EACCES;
+     through the mount: mkdir(d/f) EACCES; unlink(d/n) EACCES; rmdir(d/n) EACCES; symlink at d/f EACCES; rename(d/n, d/m) ENOENT; open(d/f, O_CREAT|O_RDWR) EACCES; open(d/n, O_CREAT) EACCES; unlink(d/f) EACCES;
+FAIL rename into a symlinked directory
+     natively:          rename(f, ld/g) ok; d/g is a file 0644 owner 0; rename(d/g, lz/g) ENOENT; rename(d/g, loop/g) ELOOP;
+     through the mount: rename(f, ld/g) ENOTDIR; d/g is absent; rename(d/g, lz/g) ENOENT; rename(d/g, loop/g) ENOENT;
+FAIL rename between files and directories
+     natively:          rename(d, f) with f open ENOTDIR; rename(f, d) EISDIR; rename(d/., e) EINVAL; rename(d, e/.) EINVAL; rename(f, n/) ENOTDIR; rename(f, n/.) ENOENT; rename(d, n/) ok; rename(n/., d) ok; rename(f, f) ok; rename(f, f/.) ENOTDIR; rename(l, l/.) with l dangling ENOENT; rename(loop, loop/.) ELOOP; f holds "kept"; f is a file 0644 owner 0;
+     through the mount: rename(d, f) with f open ok; rename(f, d) ok; rename(d/., e) ok; rename(d, e/.) ENOENT; rename(f, n/) ENOENT; rename(f, n/.) ENOENT; rename(d, n/) ENOENT; rename(n/., d) ENOENT; rename(f, f) ENOENT; rename(f, f/.) ENOENT; rename(l, l/.) with l dangling ok; rename(loop, loop/.) ok; f holds "kept"; f is absent;
+FAIL rename of a directory into itself
+     natively:          rename(d, d/x) EINVAL; rename(d, d/a/b) EINVAL; rename(d, l/y) EINVAL; rename(s, s/x) as user 1000 EACCES;
+     through the mount: rename(d, d/x) EINVAL; rename(d, d/a/b) ENOENT; rename(d, l/y) ENOTDIR; rename(s, s/x) as user 1000 EACCES;
+FAIL chown by the owner
+     natively:          give the file to root EACCES; move it to a group the owner is not in EACCES; move it to the owner's group ok; f is a file 0644 owner 1000;
+     through the mount: give the file to root ok; move it to a group the owner is not in EACCES; move it to the owner's group EACCES; f is a file 0644 owner 0;
+FAIL removal from a directory the user cannot write
+     natively:          rmdir(p/full) EACCES; rmdir(p/empty) EACCES; rename(p/other, p/full) EACCES; rename(p/other, p/empty) EACCES; rename(p/full/x, p/full/x) ok;
+     through the mount: rmdir(p/full) EACCES; rmdir(p/empty) EACCES; rename(p/other, p/full) EACCES; rename(p/other, p/empty) EACCES; rename(p/full/x, p/full/x) EACCES;
+FAIL removal from a sticky directory
+     natively:          unlink(writable) ok; unlink(private) EPERM; rmdir(d) EPERM; rmdir(e) EPERM; unlink(s/private), s sticky and not writable EPERM;
+     through the mount: unlink(writable) EPERM; unlink(private) EPERM; rmdir(d) EPERM; rmdir(e) EPERM; unlink(s/private), s sticky and not writable EACCES;
+FAIL fsync of a directory
+     natively:          fsync(directory) ok;
+     through the mount: fsync(directory) EINVAL;
+FAIL a write of nothing past the end
+     natively:          pwrite of 0 bytes at 50000 ok; lseek(SEEK_END) on another descriptor gives 0;
+     through the mount: pwrite of 0 bytes at 50000 ok; lseek(SEEK_END) on another descriptor gives 50000;
+FAIL a write of nothing with O_APPEND
+     natively:          write of 0 bytes with O_APPEND ok; a read then returns 6 bytes;
+     through the mount: write of 0 bytes with O_APPEND ok; a read then returns 0 bytes;
+FAIL set-ID and sticky bits after a write
+     natively:          open(O_WRONLY|O_TRUNC) by user 1000 done; o is a file 7777 owner 0; after a write by user 1000: w is a file 0777 owner 0; after a truncate by user 1000: t is a file 0777 owner 0; after a write of nothing by user 1000: z is a file 7777 owner 0; after a write by root: r is a file 7777 owner 0;
+     through the mount: open(O_WRONLY|O_TRUNC) by user 1000 done; o is a file 7777 owner 0; after a write by user 1000: w is a file 7777 owner 0; after a truncate by user 1000: t is a file 7777 owner 0; after a write of nothing by user 1000: z is a file 7777 owner 0; after a write by root: r is a file 7777 owner 0;
+INFO 0 of 18 cases gave the same results natively and through the mount
+exit status 1
+INFO seed 1: difference at operation 55 of 2000
+INFO reduced from 55 operations to 2:
+    1  mkdir("d", 0750) as root  ->  0 errno 0
+    2  unlink("d") as root
+         natively:          -1 errno 1
+         through the mount: -1 errno 21
+FAIL seed 1: the mount and the native filesystem differ (rerun with --seed 1 --seeds 1 --ops 2000)
+exit status 1
+cp: /data/qfuse/qfuse-passthrough: Resource busy
+--- x86
+FAIL unlink of a directory
+     natively:          unlink(d) EPERM;
+     through the mount: unlink(d) EISDIR;
+FAIL a file named with a trailing / or /.
+     natively:          open(f/) ENOTDIR; stat(f/.) ENOTDIR; chmod(f/.) ENOTDIR; unlink(f/) ENOTDIR; open(f/., O_CREAT|O_EXCL) ENOTDIR; f is a file 0644 owner 0;
+     through the mount: open(f/) done; stat(f/.) ok; chmod(f/.) ok; unlink(f/) ok; open(f/., O_CREAT|O_EXCL) done; f is a file 0644 owner 0;
+FAIL a new name with a trailing / or /.
+     natively:          open(n/, O_CREAT) ENOTDIR; open(n/., O_CREAT) ENOENT; symlink at n/ ENOTDIR; symlink at n/. ENOENT; n is absent;
+     through the mount: open(n/, O_CREAT) done; open(n/., O_CREAT) done; symlink at n/ EEXIST; symlink at n/. EEXIST; n is a file 0644 owner 0;
+FAIL a symlink named with a trailing /
+     natively:          lstat(lf/) ENOTDIR; lstat(ld/) ok; which is the directory; readlink(lz/) ENOENT; readlink(f/) ENOTDIR; unlink(ld/) EPERM; mkdir(ld/) EEXIST; mkdir(lz/) ok; zz is a directory 0755 owner 0; rmdir(ld) ENOTDIR; rmdir(ld/) ok; d is absent; ld is a link 0777 owner 0;
+     through the mount: lstat(lf/) ok; lstat(ld/) ok; which is the link; readlink(lz/) done; readlink(f/) EINVAL; unlink(ld/) ok; mkdir(ld/) ok; mkdir(lz/) EEXIST; zz is absent; rmdir(ld) ok; rmdir(ld/) ENOENT; d is a directory 0755 owner 0; ld is absent;
+FAIL rmdir of dir/.
+     natively:          rmdir(d/.) EINVAL; rmdir(n/.) ENOENT; rmdir(f/.) ENOTDIR; rmdir(d/) ok;
+     through the mount: rmdir(d/.) ok; rmdir(n/.) ENOENT; rmdir(f/.) ENOTDIR; rmdir(d/) ENOENT;
+FAIL no sticky bit on a new file
+     natively:          open(f, O_CREAT, 01777) done; f is a file 0755 owner 0; mkdir(d, 01777) ok; d is a directory 1755 owner 0;
+     through the mount: open(f, O_CREAT, 01777) done; f is a file 1755 owner 0; mkdir(d, 01777) ok; d is a directory 1755 owner 0;
+FAIL a symlink belongs to the user who made it
+     natively:          symlink as user 1000 ok; l is a link 0777 owner 1000;
+     through the mount: symlink as user 1000 ok; l is a link 0777 owner 0;
+FAIL EEXIST and ENOENT come before EACCES
+     natively:          mkdir(d/f) EEXIST; unlink(d/n) ENOENT; rmdir(d/n) ENOENT; symlink at d/f EEXIST; rename(d/n, d/m) ENOENT; open(d/f, O_CREAT|O_RDWR) done; open(d/n, O_CREAT) EACCES; unlink(d/f) EACCES;
+     through the mount: mkdir(d/f) EACCES; unlink(d/n) EACCES; rmdir(d/n) EACCES; symlink at d/f EACCES; rename(d/n, d/m) ENOENT; open(d/f, O_CREAT|O_RDWR) EACCES; open(d/n, O_CREAT) EACCES; unlink(d/f) EACCES;
+FAIL rename into a symlinked directory
+     natively:          rename(f, ld/g) ok; d/g is a file 0644 owner 0; rename(d/g, lz/g) ENOENT; rename(d/g, loop/g) ELOOP;
+     through the mount: rename(f, ld/g) ENOTDIR; d/g is absent; rename(d/g, lz/g) ENOENT; rename(d/g, loop/g) ENOENT;
+FAIL rename between files and directories
+     natively:          rename(d, f) with f open ENOTDIR; rename(f, d) EISDIR; rename(d/., e) EINVAL; rename(d, e/.) EINVAL; rename(f, n/) ENOTDIR; rename(f, n/.) ENOENT; rename(d, n/) ok; rename(n/., d) ok; rename(f, f) ok; rename(f, f/.) ENOTDIR; rename(l, l/.) with l dangling ENOENT; rename(loop, loop/.) ELOOP; f holds "kept"; f is a file 0644 owner 0;
+     through the mount: rename(d, f) with f open ok; rename(f, d) ok; rename(d/., e) ok; rename(d, e/.) ENOENT; rename(f, n/) ENOENT; rename(f, n/.) ENOENT; rename(d, n/) ENOENT; rename(n/., d) ENOENT; rename(f, f) ENOENT; rename(f, f/.) ENOENT; rename(l, l/.) with l dangling ok; rename(loop, loop/.) ok; f holds "kept"; f is absent;
+FAIL rename of a directory into itself
+     natively:          rename(d, d/x) EINVAL; rename(d, d/a/b) EINVAL; rename(d, l/y) EINVAL; rename(s, s/x) as user 1000 EACCES;
+     through the mount: rename(d, d/x) EINVAL; rename(d, d/a/b) ENOENT; rename(d, l/y) ENOTDIR; rename(s, s/x) as user 1000 EACCES;
+FAIL chown by the owner
+     natively:          give the file to root EACCES; move it to a group the owner is not in EACCES; move it to the owner's group ok; f is a file 0644 owner 1000;
+     through the mount: give the file to root ok; move it to a group the owner is not in EACCES; move it to the owner's group EACCES; f is a file 0644 owner 0;
+FAIL removal from a directory the user cannot write
+     natively:          rmdir(p/full) EACCES; rmdir(p/empty) EACCES; rename(p/other, p/full) EACCES; rename(p/other, p/empty) EACCES; rename(p/full/x, p/full/x) ok;
+     through the mount: rmdir(p/full) EACCES; rmdir(p/empty) EACCES; rename(p/other, p/full) EACCES; rename(p/other, p/empty) EACCES; rename(p/full/x, p/full/x) EACCES;
+FAIL removal from a sticky directory
+     natively:          unlink(writable) ok; unlink(private) EPERM; rmdir(d) EPERM; rmdir(e) EPERM; unlink(s/private), s sticky and not writable EPERM;
+     through the mount: unlink(writable) EPERM; unlink(private) EPERM; rmdir(d) EPERM; rmdir(e) EPERM; unlink(s/private), s sticky and not writable EACCES;
+FAIL fsync of a directory
+     natively:          fsync(directory) ok;
+     through the mount: fsync(directory) EINVAL;
+FAIL a write of nothing past the end
+     natively:          pwrite of 0 bytes at 50000 ok; lseek(SEEK_END) on another descriptor gives 0;
+     through the mount: pwrite of 0 bytes at 50000 ok; lseek(SEEK_END) on another descriptor gives 50000;
+FAIL a write of nothing with O_APPEND
+     natively:          write of 0 bytes with O_APPEND ok; a read then returns 6 bytes;
+     through the mount: write of 0 bytes with O_APPEND ok; a read then returns 0 bytes;
+FAIL set-ID and sticky bits after a write
+     natively:          open(O_WRONLY|O_TRUNC) by user 1000 done; o is a file 7777 owner 0; after a write by user 1000: w is a file 0777 owner 0; after a truncate by user 1000: t is a file 0777 owner 0; after a write of nothing by user 1000: z is a file 7777 owner 0; after a write by root: r is a file 7777 owner 0;
+     through the mount: open(O_WRONLY|O_TRUNC) by user 1000 done; o is a file 7777 owner 0; after a write by user 1000: w is a file 7777 owner 0; after a truncate by user 1000: t is a file 7777 owner 0; after a write of nothing by user 1000: z is a file 7777 owner 0; after a write by root: r is a file 7777 owner 0;
+INFO 0 of 18 cases gave the same results natively and through the mount
+exit status 1
+INFO seed 1: difference at operation 55 of 2000
+INFO reduced from 55 operations to 2:
+    1  mkdir("d", 0750) as root  ->  0 errno 0
+    2  unlink("d") as root
+         natively:          -1 errno 1
+         through the mount: -1 errno 21
+FAIL seed 1: the mount and the native filesystem differ (rerun with --seed 1 --seeds 1 --ops 2000)
+exit status 1
+cp: /data/qfuse/qfuse-passthrough: Resource busy
+
+2. AFTER: the fixed cases and the planted fault on the final build
+-------------------------------------------------------------------------------
+test-parity, then test-random-ops --faulty --seeds 5 --ops 2000 (the same
+passthrough source linked with a truncate that leaves one byte for lengths
+that are 5 more than a multiple of 13; QFuse unchanged), then ten seeds from
+1000 (QFUSE_RANDOM_ARGS="--seed 1000 --seeds 10 --ops 2000"), all as part of
+the full regression run of section 4.
+--- ARM
+PASS unlink of a directory: unlink(d) EPERM; 
+PASS a file named with a trailing / or /.: open(f/) ENOTDIR; stat(f/.) ENOTDIR; chmod(f/.) ENOTDIR; unlink(f/) ENOTDIR; open(f/., O_CREAT|O_EXCL) ENOTDIR; f is a file 0644 owner 0; 
+PASS a new name with a trailing / or /.: open(n/, O_CREAT) ENOTDIR; open(n/., O_CREAT) ENOENT; symlink at n/ ENOTDIR; symlink at n/. ENOENT; n is absent; 
+PASS a symlink named with a trailing /: lstat(lf/) ENOTDIR; lstat(ld/) ok; which is the directory; readlink(lz/) ENOENT; readlink(f/) ENOTDIR; unlink(ld/) EPERM; mkdir(ld/) EEXIST; mkdir(lz/) ok; zz is a directory 0755 owner 0; rmdir(ld) ENOTDIR; rmdir(ld/) ok; d is absent; ld is a link 0777 owner 0; 
+PASS rmdir of dir/.: rmdir(d/.) EINVAL; rmdir(n/.) ENOENT; rmdir(f/.) ENOTDIR; rmdir(d/) ok; 
+PASS no sticky bit on a new file: open(f, O_CREAT, 01777) done; f is a file 0755 owner 0; mkdir(d, 01777) ok; d is a directory 1755 owner 0; 
+PASS a symlink belongs to the user who made it: symlink as user 1000 ok; l is a link 0777 owner 1000; 
+PASS EEXIST and ENOENT come before EACCES: mkdir(d/f) EEXIST; unlink(d/n) ENOENT; rmdir(d/n) ENOENT; symlink at d/f EEXIST; rename(d/n, d/m) ENOENT; open(d/f, O_CREAT|O_RDWR) done; open(d/n, O_CREAT) EACCES; unlink(d/f) EACCES; 
+PASS rename into a symlinked directory: rename(f, ld/g) ok; d/g is a file 0644 owner 0; rename(d/g, lz/g) ENOENT; rename(d/g, loop/g) ELOOP; 
+PASS rename between files and directories: rename(d, f) with f open ENOTDIR; rename(f, d) EISDIR; rename(d/., e) EINVAL; rename(d, e/.) EINVAL; rename(f, n/) ENOTDIR; rename(f, n/.) ENOENT; rename(d, n/) ok; rename(n/., d) ok; rename(f, f) ok; rename(f, f/.) ENOTDIR; rename(l, l/.) with l dangling ENOENT; rename(loop, loop/.) ELOOP; f holds "kept"; f is a file 0644 owner 0; 
+PASS rename of a directory into itself: rename(d, d/x) EINVAL; rename(d, d/a/b) EINVAL; rename(d, l/y) EINVAL; rename(s, s/x) as user 1000 EACCES; 
+PASS chown by the owner: give the file to root EACCES; move it to a group the owner is not in EACCES; move it to the owner's group ok; f is a file 0644 owner 1000; 
+PASS removal from a directory the user cannot write: rmdir(p/full) EACCES; rmdir(p/empty) EACCES; rename(p/other, p/full) EACCES; rename(p/other, p/empty) EACCES; rename(p/full/x, p/full/x) ok; 
+PASS removal from a sticky directory: unlink(writable) ok; unlink(private) EPERM; rmdir(d) EPERM; rmdir(e) EPERM; unlink(s/private), s sticky and not writable EPERM; 
+PASS fsync of a directory: fsync(directory) ok; 
+PASS a write of nothing past the end: pwrite of 0 bytes at 50000 ok; lseek(SEEK_END) on another descriptor gives 0; 
+PASS a write of nothing with O_APPEND: write of 0 bytes with O_APPEND ok; a read then returns 6 bytes; 
+PASS set-ID and sticky bits after a write: open(O_WRONLY|O_TRUNC) by user 1000 done; o is a file 7777 owner 0; after a write by user 1000: w is a file 0777 owner 0; after a truncate by user 1000: t is a file 0777 owner 0; after a write of nothing by user 1000: z is a file 7777 owner 0; after a write by root: r is a file 7777 owner 0; 
+INFO 18 of 18 cases gave the same results natively and through the mount
+INFO open          3424 calls,      947 succeeded
+INFO close          126 calls,      126 succeeded
+INFO write          373 calls,      222 succeeded
+INFO pwrite         200 calls,      117 succeeded
+INFO read           276 calls,      121 succeeded
+INFO pread          217 calls,       96 succeeded
+INFO lseek          155 calls,      145 succeeded
+INFO ftruncate      140 calls,       84 succeeded
+INFO fstat          157 calls,      157 succeeded
+INFO fsync           33 calls,       32 succeeded
+INFO dup             56 calls,       56 succeeded
+INFO fchmod          84 calls,       69 succeeded
+INFO mkdir         1190 calls,      200 succeeded
+INFO rmdir          627 calls,       31 succeeded
+INFO unlink         986 calls,      161 succeeded
+INFO rename        1169 calls,      192 succeeded
+INFO stat          1028 calls,      551 succeeded
+INFO lstat          502 calls,      255 succeeded
+INFO truncate       508 calls,       62 succeeded
+INFO chmod          474 calls,      222 succeeded
+INFO chown          331 calls,      156 succeeded
+INFO symlink        534 calls,       90 succeeded
+INFO readlink       323 calls,        9 succeeded
+INFO readdir        660 calls,      274 succeeded
+INFO access         374 calls,      214 succeeded
+INFO utimens        340 calls,      171 succeeded
+INFO errno values returned by both: 1 2 9 13 17 20 21 22 78 89 90 93
+INFO 79 whole-tree comparisons, 84 seconds; 5690 generated operations were not run because their descriptor slot was empty
+INFO 0 times both refused a rename, rmdir or unlink by user 1000 but named a different reason
+PASS 14287 random operations over 10 seeds (1000 to 1009) gave the same results natively and through the mount
+INFO seed 4: difference at operation 703 of 2000
+INFO reduced from 703 operations to 2:
+    1  open("e/../a", 0412, 0755) into slot 2 as root  ->  a descriptor
+    2  ftruncate(slot 2, 1097)  ->  0 errno 0
+       the trees differ after step 2: /a: natively [0 - mode 0755 uid 0 size 1097 links 1], through the mount [0 - mode 0755 uid 0 size 1 links 1]
+PASS the planted truncate fault is reported and reduced to 2 operations
+--- x86
+PASS unlink of a directory: unlink(d) EPERM; 
+PASS a file named with a trailing / or /.: open(f/) ENOTDIR; stat(f/.) ENOTDIR; chmod(f/.) ENOTDIR; unlink(f/) ENOTDIR; open(f/., O_CREAT|O_EXCL) ENOTDIR; f is a file 0644 owner 0; 
+PASS a new name with a trailing / or /.: open(n/, O_CREAT) ENOTDIR; open(n/., O_CREAT) ENOENT; symlink at n/ ENOTDIR; symlink at n/. ENOENT; n is absent; 
+PASS a symlink named with a trailing /: lstat(lf/) ENOTDIR; lstat(ld/) ok; which is the directory; readlink(lz/) ENOENT; readlink(f/) ENOTDIR; unlink(ld/) EPERM; mkdir(ld/) EEXIST; mkdir(lz/) ok; zz is a directory 0755 owner 0; rmdir(ld) ENOTDIR; rmdir(ld/) ok; d is absent; ld is a link 0777 owner 0; 
+PASS rmdir of dir/.: rmdir(d/.) EINVAL; rmdir(n/.) ENOENT; rmdir(f/.) ENOTDIR; rmdir(d/) ok; 
+PASS no sticky bit on a new file: open(f, O_CREAT, 01777) done; f is a file 0755 owner 0; mkdir(d, 01777) ok; d is a directory 1755 owner 0; 
+PASS a symlink belongs to the user who made it: symlink as user 1000 ok; l is a link 0777 owner 1000; 
+PASS EEXIST and ENOENT come before EACCES: mkdir(d/f) EEXIST; unlink(d/n) ENOENT; rmdir(d/n) ENOENT; symlink at d/f EEXIST; rename(d/n, d/m) ENOENT; open(d/f, O_CREAT|O_RDWR) done; open(d/n, O_CREAT) EACCES; unlink(d/f) EACCES; 
+PASS rename into a symlinked directory: rename(f, ld/g) ok; d/g is a file 0644 owner 0; rename(d/g, lz/g) ENOENT; rename(d/g, loop/g) ELOOP; 
+PASS rename between files and directories: rename(d, f) with f open ENOTDIR; rename(f, d) EISDIR; rename(d/., e) EINVAL; rename(d, e/.) EINVAL; rename(f, n/) ENOTDIR; rename(f, n/.) ENOENT; rename(d, n/) ok; rename(n/., d) ok; rename(f, f) ok; rename(f, f/.) ENOTDIR; rename(l, l/.) with l dangling ENOENT; rename(loop, loop/.) ELOOP; f holds "kept"; f is a file 0644 owner 0; 
+PASS rename of a directory into itself: rename(d, d/x) EINVAL; rename(d, d/a/b) EINVAL; rename(d, l/y) EINVAL; rename(s, s/x) as user 1000 EACCES; 
+PASS chown by the owner: give the file to root EACCES; move it to a group the owner is not in EACCES; move it to the owner's group ok; f is a file 0644 owner 1000; 
+PASS removal from a directory the user cannot write: rmdir(p/full) EACCES; rmdir(p/empty) EACCES; rename(p/other, p/full) EACCES; rename(p/other, p/empty) EACCES; rename(p/full/x, p/full/x) ok; 
+PASS removal from a sticky directory: unlink(writable) ok; unlink(private) EPERM; rmdir(d) EPERM; rmdir(e) EPERM; unlink(s/private), s sticky and not writable EPERM; 
+PASS fsync of a directory: fsync(directory) ok; 
+PASS a write of nothing past the end: pwrite of 0 bytes at 50000 ok; lseek(SEEK_END) on another descriptor gives 0; 
+PASS a write of nothing with O_APPEND: write of 0 bytes with O_APPEND ok; a read then returns 6 bytes; 
+PASS set-ID and sticky bits after a write: open(O_WRONLY|O_TRUNC) by user 1000 done; o is a file 7777 owner 0; after a write by user 1000: w is a file 0777 owner 0; after a truncate by user 1000: t is a file 0777 owner 0; after a write of nothing by user 1000: z is a file 7777 owner 0; after a write by root: r is a file 7777 owner 0; 
+INFO 18 of 18 cases gave the same results natively and through the mount
+INFO open          3424 calls,      936 succeeded
+INFO close          123 calls,      123 succeeded
+INFO write          361 calls,      218 succeeded
+INFO pwrite         194 calls,      115 succeeded
+INFO read           270 calls,      113 succeeded
+INFO pread          212 calls,       94 succeeded
+INFO lseek          153 calls,      143 succeeded
+INFO ftruncate      136 calls,       83 succeeded
+INFO fstat          159 calls,      159 succeeded
+INFO fsync           33 calls,       32 succeeded
+INFO dup             53 calls,       53 succeeded
+INFO fchmod          77 calls,       63 succeeded
+INFO mkdir         1190 calls,      203 succeeded
+INFO rmdir          627 calls,       29 succeeded
+INFO unlink         986 calls,      156 succeeded
+INFO rename        1169 calls,      191 succeeded
+INFO stat          1028 calls,      548 succeeded
+INFO lstat          502 calls,      256 succeeded
+INFO truncate       508 calls,       60 succeeded
+INFO chmod          474 calls,      219 succeeded
+INFO chown          335 calls,      155 succeeded
+INFO symlink        534 calls,       88 succeeded
+INFO readlink       323 calls,       11 succeeded
+INFO readdir        660 calls,      273 succeeded
+INFO access         374 calls,      211 succeeded
+INFO utimens        340 calls,      171 succeeded
+INFO errno values returned by both: 1 2 9 13 17 20 21 22 78 89 90 93
+INFO 79 whole-tree comparisons, 59 seconds; 5736 generated operations were not run because their descriptor slot was empty
+INFO 0 times both refused a rename, rmdir or unlink by user 1000 but named a different reason
+PASS 14245 random operations over 10 seeds (1000 to 1009) gave the same results natively and through the mount
+INFO seed 4: difference at operation 703 of 2000
+INFO reduced from 703 operations to 2:
+    1  open("e/../a", 0412, 0755) into slot 2 as root  ->  a descriptor
+    2  ftruncate(slot 2, 1097)  ->  0 errno 0
+       the trees differ after step 2: /a: natively [0 - mode 0755 uid 0 size 1097 links 1], through the mount [0 - mode 0755 uid 0 size 1 links 1]
+PASS the planted truncate fault is reported and reduced to 2 operations
+
+3. AFTER: 60 seeds of 2,000 operations, survey mode
+-------------------------------------------------------------------------------
+test-random-ops --survey --seed 1 --seeds 60 --ops 2000. Survey mode does not
+stop at a difference; it reduces and prints each new kind once. Run on the
+build just before the last change (which stops an open with O_TRUNC by an
+ordinary user from clearing set-ID bits, to match QNX; test-parity covers it
+and passes in section 2).
+--- ARM
+INFO open         20118 calls,     5491 succeeded
+INFO close          748 calls,      748 succeeded
+INFO write         2213 calls,     1269 succeeded
+INFO pwrite        1186 calls,      698 succeeded
+INFO read          1679 calls,      745 succeeded
+INFO pread         1204 calls,      531 succeeded
+INFO lseek          970 calls,      916 succeeded
+INFO ftruncate      697 calls,      416 succeeded
+INFO fstat          947 calls,      943 succeeded
+INFO fsync          245 calls,      233 succeeded
+INFO dup            362 calls,      362 succeeded
+INFO fchmod         444 calls,      366 succeeded
+INFO mkdir         7092 calls,     1280 succeeded
+INFO rmdir         4114 calls,      217 succeeded
+INFO unlink        6177 calls,     1037 succeeded
+INFO rename        7030 calls,     1081 succeeded
+INFO stat          6040 calls,     3078 succeeded
+INFO lstat         2986 calls,     1552 succeeded
+INFO truncate      2926 calls,      335 succeeded
+INFO chmod         3066 calls,     1462 succeeded
+INFO chown         1860 calls,      897 succeeded
+INFO symlink       3043 calls,      514 succeeded
+INFO readlink      2012 calls,       89 succeeded
+INFO readdir       3955 calls,     1413 succeeded
+INFO access        2000 calls,      974 succeeded
+INFO utimens       1964 calls,      917 succeeded
+INFO errno values returned by both: 1 2 9 13 17 20 21 22 78 89 90 93
+INFO 478 whole-tree comparisons, 1131 seconds; 34805 generated operations were not run because their descriptor slot was empty
+INFO 12 times both refused a rename, rmdir or unlink by user 1000 but named a different reason
+INFO survey of 60 seeds: 0 differed
+--- x86
+INFO open         20118 calls,     5435 succeeded
+INFO close          733 calls,      733 succeeded
+INFO write         2206 calls,     1255 succeeded
+INFO pwrite        1167 calls,      688 succeeded
+INFO read          1660 calls,      737 succeeded
+INFO pread         1163 calls,      509 succeeded
+INFO lseek          956 calls,      905 succeeded
+INFO ftruncate      703 calls,      411 succeeded
+INFO fstat          955 calls,      953 succeeded
+INFO fsync          252 calls,      238 succeeded
+INFO dup            354 calls,      354 succeeded
+INFO fchmod         436 calls,      359 succeeded
+INFO mkdir         7092 calls,     1267 succeeded
+INFO rmdir         4114 calls,      217 succeeded
+INFO unlink        6177 calls,     1048 succeeded
+INFO rename        7030 calls,     1076 succeeded
+INFO stat          6040 calls,     3079 succeeded
+INFO lstat         2986 calls,     1537 succeeded
+INFO truncate      2926 calls,      350 succeeded
+INFO chmod         3066 calls,     1458 succeeded
+INFO chown         1857 calls,      903 succeeded
+INFO symlink       3043 calls,      520 succeeded
+INFO readlink      2012 calls,       91 succeeded
+INFO readdir       3955 calls,     1436 succeeded
+INFO access        2000 calls,      974 succeeded
+INFO utimens       1964 calls,      916 succeeded
+INFO errno values returned by both: 1 2 9 13 17 20 21 22 78 89 90 93
+INFO 478 whole-tree comparisons, 945 seconds; 34915 generated operations were not run because their descriptor slot was empty
+INFO 14 times both refused a rename, rmdir or unlink by user 1000 but named a different reason
+INFO survey of 60 seeds: 0 differed
+
+4. Full regression on the final build
+-------------------------------------------------------------------------------
+run-conformance.sh --full --namespace --saturation --realtime --ceiling
+--deadline --events --cache --parity --random, then --readonly-sshfs and
+--writable-sshfs with one SFTP fixture at a time.
+--- ARM
+## aarch64le: PASS 228 FAIL 0 EXITS 0
+read-only SSHFS: PASS 11 FAIL 0
+writable SSHFS: PASS 2 FAIL 0
+--- x86
+## x86_64: PASS 228 FAIL 0 EXITS 0
+read-only SSHFS: PASS 11 FAIL 0
+writable SSHFS: PASS 2 FAIL 0

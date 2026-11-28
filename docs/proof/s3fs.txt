@@ -1,0 +1,81 @@
+s3fs-fuse 1.97 on QNX 8.0 (scripts/build-s3fs.sh, tests/test_s3fs.c)
+Recorded 2026-11-27 on the QNX 8.0.0 guests (aarch64le and x86_64, QEMU, 4 CPUs).
+The S3 service is scripts/setup-s3-test.py: synthetic, in memory, on the dev
+container's loopback, reached by the guests through QEMU's guest forwarding.
+Its last lines check what it holds after the test. No real S3 service is used.
+
+1. BEFORE: the same sources without patches/s3fs-qnx.patch (ARM)
+-------------------------------------------------------------------------------
+PASS the bucket is mounted as a QNX path by unmodified s3fs callbacks
+PASS a 200,037-byte object is written and read back byte for byte
+INFO 12 MiB written as a multipart upload and read back in 4465 ms
+PASS a 12 MiB object is uploaded in parts and read back byte for byte
+PASS directories list their objects
+PASS rename moves an object to another directory
+PASS chmod is kept in the object's metadata
+PASS truncate shortens an object and O_APPEND extends one
+PASS a symlink is stored and followed
+PASS unlink and rmdir remove the object and the directory
+INFO s3fs exit status after SIGTERM: -1
+FAIL s3fs stops cleanly on SIGTERM and the path is released
+PASS after a remount the objects, sizes and modes come back from the bucket
+INFO priority-40 read() of an object the service does not answer for: returned -1, errno 260 (Connection timed out), after 53 ms
+PASS with QFUSE_DEADLINE=30:50 that read() gets ETIMEDOUT between 50 and 250 ms
+PASS another object in the same mount is read while that request is stuck
+exit status 1
+QFuse: mounted /data/qfuse-s3fs-mnt (read-write, dispatch pending)
+QFuse: clients at priority 30 or above get ETIMEDOUT after 50 ms
+QFuse: serving with 4 minimum receiver(s); concurrent callbacks, per-file operation locking
+(The s3fs log of the first mount ends with: terminate called after throwing an instance of
+'std::__2::system_error'  what():  mutex lock failed: Invalid argument)
+
+2. AFTER: with the patch
+-------------------------------------------------------------------------------
+--- ARM
+PASS the bucket is mounted as a QNX path by unmodified s3fs callbacks
+PASS a 200,037-byte object is written and read back byte for byte
+INFO 12 MiB written in 5 MiB parts and read back in 4295 ms
+PASS a 12 MiB object is uploaded in parts and read back byte for byte
+PASS directories list their objects
+PASS rename moves an object to another directory
+PASS chmod is kept in the object's metadata
+PASS truncate shortens an object and O_APPEND extends one
+PASS a symlink is stored and followed
+PASS unlink and rmdir remove the object and the directory
+INFO s3fs exit status after SIGTERM: 0
+PASS s3fs stops cleanly on SIGTERM and the path is released
+PASS after a remount the objects, sizes and modes come back from the bucket
+INFO priority-40 read() of an object the service does not answer for: returned -1, errno 260 (Connection timed out), after 53 ms
+PASS with QFUSE_DEADLINE=30:50 that read() gets ETIMEDOUT between 50 and 250 ms
+PASS another object in the same mount is read while that request is stuck
+exit status 0
+PASS the service holds kept/data.bin: 200037 bytes with the expected SHA-256
+PASS the service holds kept/big.bin: 12582912 bytes with the expected SHA-256
+PASS the service holds kept/moved: 300 bytes with the expected SHA-256 and mode 0600
+PASS nothing is left under scratch/
+INFO 115 requests, 0 refused for a bad signature, 2 multipart parts
+PASS every request carried a valid AWS Signature Version 4
+--- x86
+PASS the bucket is mounted as a QNX path by unmodified s3fs callbacks
+PASS a 200,037-byte object is written and read back byte for byte
+INFO 12 MiB written in 5 MiB parts and read back in 2985 ms
+PASS a 12 MiB object is uploaded in parts and read back byte for byte
+PASS directories list their objects
+PASS rename moves an object to another directory
+PASS chmod is kept in the object's metadata
+PASS truncate shortens an object and O_APPEND extends one
+PASS a symlink is stored and followed
+PASS unlink and rmdir remove the object and the directory
+INFO s3fs exit status after SIGTERM: 0
+PASS s3fs stops cleanly on SIGTERM and the path is released
+PASS after a remount the objects, sizes and modes come back from the bucket
+INFO priority-40 read() of an object the service does not answer for: returned -1, errno 260 (Connection timed out), after 51 ms
+PASS with QFUSE_DEADLINE=30:50 that read() gets ETIMEDOUT between 50 and 250 ms
+PASS another object in the same mount is read while that request is stuck
+exit status 0
+PASS the service holds kept/data.bin: 200037 bytes with the expected SHA-256
+PASS the service holds kept/big.bin: 12582912 bytes with the expected SHA-256
+PASS the service holds kept/moved: 300 bytes with the expected SHA-256 and mode 0600
+PASS nothing is left under scratch/
+INFO 115 requests, 0 refused for a bad signature, 2 multipart parts
+PASS every request carried a valid AWS Signature Version 4

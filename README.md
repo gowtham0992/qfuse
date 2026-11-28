@@ -38,13 +38,14 @@ Linux:  application -> kernel VFS -> fuse.ko -> /dev/fuse -> libfuse -> filesyst
 QNX:    application -> message pass ------------------------> QFuse  -> filesystem callbacks
 ```
 
-Three filesystems are ported and tested:
+Four filesystems are ported and tested:
 
 | You want to | Filesystem | Change to its source |
 | --- | --- | --- |
 | Read and write exFAT volumes, as used by cameras, Windows and macOS | [exFAT driver 1.4.0](https://github.com/relan/exfat) | 7 lines, [merged upstream](https://github.com/relan/exfat/pull/218) |
 | Mount a laptop or server folder on the target over SSH | [SSHFS 3.7.3](https://github.com/libfuse/sshfs) | none; an optional 11 lines speed up listings |
 | Present a directory with different permissions | [bindfs 1.18.4](https://github.com/mpartel/bindfs) | 4 lines, [merged upstream](https://github.com/mpartel/bindfs/pull/187) |
+| Mount a bucket of Amazon S3, MinIO or another S3-compatible store | [s3fs-fuse 1.97](https://github.com/s3fs-fuse/s3fs-fuse) | none to its FUSE code; 15 added lines fix a shutdown abort. Tested against a synthetic S3 service only |
 
 <p align="center">
   <img src="docs/assets/demo-kill-exfat.png" alt="The exFAT driver is killed on QNX; it is checked and served again, and macOS accepts the volume" width="820"><br>
@@ -78,6 +79,7 @@ source "$QNX_SDP_ROOT/qnxsdp-env.sh"
 export QFUSE_ARCH=x86_64          # or aarch64le, to match your target
 make install-sshfs                # the library, the tools and SSHFS
 make exfat                        # the exFAT driver, formatter and checker
+make s3fs                         # s3fs, for S3-compatible object storage
 ```
 
 **2. Copy** the programs to the target. [Build and deployment](docs/guide/build.md)
@@ -218,6 +220,14 @@ execution from host-only checks and lists the exact qualifications.
   dedicated fixture.
 - 51 named native-versus-mounted syscall cases compare semantic results, exact
   errno and deterministic content/metadata.
+- A seeded random-operation test runs the same generated calls natively and
+  through a mount and reduces any difference to the shortest sequence that
+  shows it. What it found is fixed and kept as 18 named cases; three
+  were wrong results, not just wrong error codes. 60 seeds of 2,000 operations then
+  matched on both guests.
+- s3fs: multipart upload, rename, chmod, truncate, append, symlinks and a
+  remount, checked against what the S3 service holds; with `--deadline` a read
+  of an object the service never answers gets `ETIMEDOUT` after about 50 ms.
 - A 5,000-file native copy/diff, executable loading, handle lifetime,
   permissions, concurrent clients and process-death recovery.
 - Callbacks run at their client's priority: a priority-10 loop sharing the CPU

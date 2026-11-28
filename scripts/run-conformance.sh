@@ -36,6 +36,11 @@ case "$mode" in
  --deadline) bash scripts/target-exec.sh '/data/qfuse/test-deadline';;
  --events) bash scripts/target-exec.sh '/data/qfuse/test-events';;
  --cache) bash scripts/target-exec.sh '/data/qfuse/test-cache';;
+ --parity) bash scripts/target-exec.sh '/data/qfuse/test-parity';;
+ --random) bash scripts/target-exec.sh "/data/qfuse/test-random-ops ${QFUSE_RANDOM_ARGS:---seeds 20 --ops 2000}"
+  bash scripts/target-exec.sh '/data/qfuse/test-random-ops --faulty --seeds 5 --ops 2000';;
+ --s3fs) bash scripts/target-exec.sh '/data/qfuse/test-s3fs'
+  python3 scripts/setup-s3-test.py --verify;;
  --exfat) bash scripts/target-exec.sh '/data/qfuse/test-exfat'
   bash scripts/target-exec.sh '/data/qfuse/test-exfat-crash';;
  --report) bash scripts/target-exec.sh '/data/qfuse/test-operation-report';;
@@ -44,5 +49,5 @@ case "$mode" in
   bash scripts/target-exec.sh 'QFUSE_SSHFS_CONFIG=/data/qfuse/remote_bad_ssh_config /data/qfuse/test-sshfs --expect-connect-failure'
   ;;
  --writable-sshfs) bash scripts/target-exec.sh '/data/qfuse/test-sshfs-write';;
- *) echo 'Usage: run-conformance.sh --local|--full|--stall|--saturation|--namespace|--realtime|--ceiling|--deadline|--events|--cache|--report|--exfat|--readonly-sshfs|--writable-sshfs' >&2;exit 2;;
+ *) echo 'Usage: run-conformance.sh --local|--full|--stall|--saturation|--namespace|--realtime|--ceiling|--deadline|--events|--cache|--parity|--random|--s3fs|--report|--exfat|--readonly-sshfs|--writable-sshfs' >&2;exit 2;;
 esac

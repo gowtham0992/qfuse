@@ -62,6 +62,48 @@ boundary for root or a replacement for a read-only mount. Bindfs's own options,
 unsupported callbacks and out-of-band backing changes require application-level
 review before broader use.
 
+## Optional s3fs port
+
+`make s3fs` fetches the hash-locked [s3fs-fuse](https://github.com/s3fs-fuse/s3fs-fuse)
+1.97, which presents a bucket of Amazon S3 or another S3-compatible store
+(MinIO, Ceph, a cloud provider's object storage) as a directory. It is C++ and
+needs libcurl, libxml2 and OpenSSL; all three come with the QNX 8.0 SDK and are
+in the standard QNX 8.0 target image, so nothing else is built. Its 32 source
+files compile with no change to its FUSE code. Three things differ from a
+Linux build:
+
+- `config.h` is written by the build script rather than by `./configure`.
+- `-DSA_RESTART=0`: QNX has no `SA_RESTART`. s3fs sets it on its SIGUSR1,
+  SIGUSR2 and SIGHUP handlers, whose signals interrupt nothing that has to be
+  restarted.
+- `patches/s3fs-qnx.patch` (15 added lines) keeps two static mutexes alive until the
+  process ends. s3fs's stat cache, a static object in another file, locks them
+  from its destructor; on QNX the mutexes were destroyed first and s3fs aborted
+  on every exit with "mutex lock failed". It is a static-destruction-order bug,
+  not a QNX one, and the change is portable.
+
+On QNX, with the bucket's key pair in a file of mode 0600:
+
+```sh
+qfuse-mount start /data/bucket -- /data/qfuse/s3fs mybucket /data/bucket -f \
+    -o passwd_file=/data/qfuse/passwd-s3fs -o url=https://s3.example.com -o use_path_request_style
+```
+
+s3fs keeps a temporary copy of each open file on local storage and by default
+refuses to start with less free space than its upload part size allows;
+`-o ensure_diskfree=16 -o multipart_size=5` suits a small partition. Extended
+attributes are not provided, so its `use_xattr` option has no effect.
+
+`test-s3fs` mounts a synthetic in-memory S3 service (`scripts/setup-s3-test.py`,
+loopback only, refusing any request whose AWS Signature Version 4 does not
+verify) and covers a 200,037-byte and a 12 MiB multipart object, directories,
+rename, chmod, truncate, append, symlinks, removal, a clean stop on SIGTERM,
+and a remount that reads everything back from the bucket. The service then
+checks that it holds the expected bytes. Finally, with `QFUSE_DEADLINE=30:50`,
+a priority-40 `read()` of an object the service never answers for returns
+`ETIMEDOUT` after about 50 ms while another object is still read. No real S3
+service has been used.
+
 ## Optional exFAT port
 
 `make exfat` fetches the hash-locked [exFAT FUSE driver](https://github.com/relan/exfat)

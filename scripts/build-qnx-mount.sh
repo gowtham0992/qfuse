@@ -83,6 +83,13 @@ qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -
 qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra -Werror -Itests tests/test_deadline.c -o build/qnx/test-deadline
 qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra -Werror -Itests tests/test_events.c -o build/qnx/test-events
 qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra -Werror -Itests tests/test_cache.c -o build/qnx/test-cache
+qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra -Werror tests/test_random_ops.c -o build/qnx/test-random-ops
+qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra -Werror tests/test_parity.c -o build/qnx/test-parity
+# The same passthrough source with a planted truncate bug, for the random test's control.
+qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -DHAVE_UTIMENSAT \
+    -Wall -Wextra -Iinclude/qfuse/compat -I.cache/libfuse/include -I.cache/libfuse/example -Ibuild/qnx \
+    build/qnx/passthrough.c tests/faulty_truncate.c -Wl,--wrap=truncate -Wl,--wrap=ftruncate \
+    -Lbuild/qnx -lfuse3 -o build/qnx/qfuse-faulty
 
 qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra -Werror -Iinclude src/mount.c -o build/qnx/qfuse-mount
 qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra -Werror -Iinclude tests/test_admin.c -o build/qnx/test-admin

@@ -105,6 +105,49 @@ therefore take up to one second per descriptor to exit. Explicit fsync and
 ordinary synchronous flush errors remain visible to callers; a deferred flush
 cannot report an error to an already closed descriptor.
 
+## Behaviour matched to QNX's own filesystem
+
+A seeded random-operation test runs the same calls on a native directory and
+through a mount and compares every result
+([verification](verification.md#random-operations-against-the-native-filesystem)).
+What it found and QFuse now matches:
+
+- **A path ending in `/` or `/.` names a directory.** On a file it gives
+  `ENOTDIR`; a final symlink is followed, even by `lstat`, `readlink`,
+  `unlink`, `mkdir` and `rmdir`, so `rmdir("link/")` removes the directory the
+  link names and `mkdir("link/")` creates it. Creating a file or symlink at
+  `new/` gives `ENOTDIR` and at `new/.` gives `ENOENT`. `rmdir("dir/.")` gives
+  `EINVAL`.
+- **Errors come in the native order.** `EEXIST` and `ENOENT` are reported
+  before a missing write permission on the directory, and opening an existing
+  file with `O_CREAT` needs no write permission on its directory.
+  `unlink` of a directory gives `EPERM`.
+- **Rename.** A symlink among the destination's directories is followed. A
+  directory moved into itself gives `EINVAL` whether or not the rest of the
+  path exists. A directory over a file gives `ENOTDIR` and a file over a
+  directory `EISDIR`, decided before an open destination is hidden.
+- **Ownership and mode.** A new symlink belongs to the caller. A new file never
+  has the sticky bit. A write or truncate by anyone but root clears the set-ID
+  and sticky bits; opening with `O_TRUNC` does not. Only root gives a file away, and an owner can move a file
+  only to a group the owner is in (`EACCES` otherwise).
+- **Small things.** `fsync` of a directory succeeds. A write of no bytes
+  changes nothing, including the size other descriptors see.
+
+A directory removed while a descriptor to it is open is not kept alive:
+natively the descriptor still answers `fstat` and `fchmod`, through a mount it
+gets `ENOENT`. Files removed while open are kept, as described below.
+
+When a rename, rmdir or unlink by an ordinary user is refused for more than
+one reason at once (no write permission, the sticky rule, a directory that is
+not empty), QFuse and QNX's filesystem can name a different one of them. The
+cases the tests pin are listed in `tests/test_parity.c`.
+
+Two native behaviours are deliberately not copied. In a sticky directory,
+QNX's filesystem lets a user remove a symlink, or a file the user may write,
+without write permission on the directory; QFuse still requires it. And QNX's own filesystem lets a
+user who does not own a file change its group to one of the user's own groups.
+QFuse lets only the owner do that.
+
 ## Behaviour shared with Linux FUSE
 
 These are properties of the FUSE model that QFuse reproduces rather than

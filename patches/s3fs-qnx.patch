@@ -1,0 +1,47 @@
+--- a/src/cache_node.h	2026-11-27 17:47:16
++++ b/src/cache_node.h	2026-11-27 18:35:46
+@@ -72,13 +72,13 @@
+         //     3 = directory node count
+         //     4 = negative cache node count
+         //
+-        static std::mutex       counter_lock;
++        static std::mutex&      counter_lock;
+         static unsigned long    counter[MAX_STAT_CACHE_COUNTER] GUARDED_BY(counter_lock);
+         static bool             EnableExpireTime;
+         static bool             IsExpireIntervalType;                                      // if this flag is true, cache data is updated at last access time.
+         static time_t           ExpireTime;
+         static bool             UseNegativeCache;
+-        static std::mutex       cache_lock;                                                // for internal data
++        static std::mutex&      cache_lock;                                                // for internal data
+         static unsigned long    DisableCheckingExpire GUARDED_BY(cache_lock);              // If greater than 0, it disables the expiration check, which allows disabling checks during processing.
+         static struct timespec  DisableExpireDate GUARDED_BY(cache_lock);                  // Data registered after this time will not be truncated(if 0 < DisableCheckingExpire)
+ 
+--- a/src/cache_node.cpp	2026-11-27 17:47:16
++++ b/src/cache_node.cpp	2026-11-27 18:35:46
+@@ -91,13 +91,24 @@
+ //
+ // Class Variables
+ //
+-std::mutex      StatCacheNode::counter_lock;
++// Constructed before any other static and never destroyed: StatCache, a
++// static in another file, locks both from its destructor at exit.
++namespace {
++union NeverDestroyed {
++    std::mutex lock;
++    constexpr NeverDestroyed() : lock() {}
++    ~NeverDestroyed() {}
++};
++NeverDestroyed counter_storage;
++NeverDestroyed cache_storage;
++}
++std::mutex&     StatCacheNode::counter_lock = counter_storage.lock;
+ unsigned long   StatCacheNode::counter[MAX_STAT_CACHE_COUNTER] = {0, 0, 0, 0, 0, 0};
+ bool            StatCacheNode::EnableExpireTime                = true;
+ bool            StatCacheNode::IsExpireIntervalType            = false;
+ time_t          StatCacheNode::ExpireTime                      = 15 * 60;
+ bool            StatCacheNode::UseNegativeCache                = true;
+-std::mutex      StatCacheNode::cache_lock;
++std::mutex&     StatCacheNode::cache_lock = cache_storage.lock;
+ unsigned long   StatCacheNode::DisableCheckingExpire           = 0L;
+ struct timespec StatCacheNode::DisableExpireDate               = {0, 0};
+ 

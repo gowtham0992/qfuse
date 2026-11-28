@@ -3,7 +3,10 @@
  * Included by qnx_backend.c so the node/OCB implementation stays private.
  */
 static int redirect_parent(resmgr_context_t *, io_open_t *, char *, struct qf_request *,
-                           struct _client_info *, int);
+                           struct _client_info *, const char *);
+
+static int redirect_link(resmgr_context_t *, io_open_t *, const char *, struct qf_request *,
+                         const char *);
 
 static int connect_path(resmgr_context_t *ctp, const struct _io_connect *msg, char path[4097])
 {
@@ -16,6 +19,39 @@ static int connect_path(resmgr_context_t *ctp, const struct _io_connect *msg, ch
     if (path[len] || strnlen(path + 1, len) != len - 1)
         return EINVAL;
     return 0;
+}
+/* The client's path ended in "/" (DIR) or "/." (DOT): it names a directory. */
+static int wants_directory(const struct _io_connect *connect)
+{
+    return connect->eflag & (_IO_CONNECT_EFLAG_DIR | _IO_CONNECT_EFLAG_DOT);
+}
+/* What the native filesystem returns for creating a non-directory at such a
+ * path when nothing is there. */
+static int missing_directory(const struct _io_connect *connect)
+{
+    return connect->eflag & _IO_CONNECT_EFLAG_DOT ? ENOENT : ENOTDIR;
+}
+/* Write permission on the directory holding PATH. Callers check this after
+ * they know whether PATH exists, so that EEXIST and ENOENT come first, as
+ * they do natively. */
+static int parent_writable(resmgr_context_t *ctp, struct qf_request *r, const char *path,
+                           struct _client_info *info)
+{
+    char parent[4097];
+    strcpy(parent, path);
+    char *slash = strrchr(parent, '/');
+    if (slash == parent)
+        parent[1] = 0;
+    else
+        *slash = 0;
+    struct stat st;
+    int result = qf_getattr(r, parent, &st, NULL);
+    if (result < 0)
+        return -result;
+    iofunc_attr_t a;
+    iofunc_attr_init(&a, st.st_mode, NULL, NULL);
+    update_attr(&a, &st);
+    return iofunc_check_access(ctp, &a, S_IWRITE, info);
 }
 static int check_parents(resmgr_context_t *ctp, struct qf_request *r, char *path,
                          struct _client_info *info, int modify)
@@ -93,11 +129,27 @@ static int refresh(struct qf_request *r, struct open_file *f)
         update_attr(&n->attr, &st);
     return status < 0 ? -status : 0;
 }
+/* A file written or truncated by anyone but root loses its set-ID and sticky
+ * bits, as on QNX's own filesystems (open with O_TRUNC does not clear them). The iofunc layer clears them in its own copy of the
+ * attributes while it verifies the request, so BEFORE is the mode from before
+ * that; the filesystem still has to be told. */
+static void drop_special_bits(struct qf_request *r, struct open_file *f,
+                              const struct _client_info *info, mode_t before)
+{
+    struct node *n = f->node;
+    if (info->cred.euid == 0 || !S_ISREG(before) || !(before & 07000))
+        return;
+    if (!qf_chmod(r, n->path, before & 0777, file_info(f)))
+        n->attr.mode &= ~(mode_t)07000;
+    else
+        n->attr.mode = before;
+}
 static int io_write(resmgr_context_t *ctp, io_write_t *msg, iofunc_ocb_t *base)
 {
     int e = writable();
     if (e)
         return e;
+    mode_t before = base->attr->mode;
     e = iofunc_write_verify(ctp, msg, base, NULL);
     if (e)
         return e;
@@ -171,10 +223,16 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, iofunc_ocb_t *base)
         e = -result;
         goto done;
     }
-    if (xtype == _IO_XTYPE_NONE)
+    /* A write of nothing leaves the position alone, with O_APPEND too. */
+    if (xtype == _IO_XTYPE_NONE && written)
         base->offset = off + (off_t)written;
-    if (off + (off_t)written > base->attr->nbytes)
+    /* A write of nothing changes nothing, wherever its offset is. */
+    if (written && off + (off_t)written > base->attr->nbytes)
         base->attr->nbytes = off + (off_t)written;
+    if (written)
+        drop_special_bits(&r, f, info, before);
+    else
+        base->attr->mode = before;
     _IO_SET_WRITE_NBYTES(ctp, written);
     e = EOK;
 done:
@@ -222,6 +280,18 @@ static int io_chown(resmgr_context_t *ctp, io_chown_t *msg, iofunc_ocb_t *base)
     e = request(ctp, base->ioflag, &r, &info);
     if (e)
         return e;
+    /* Only root gives a file away, and its owner may move it only to a group
+     * the owner is in. QNX's own filesystems refuse with EACCES. */
+    if (info->cred.euid != 0) {
+        int member = (gid_t)msg->i.gid == info->cred.egid || (gid_t)msg->i.gid == (gid_t)-1;
+        for (unsigned i = 0; i < info->cred.ngroups; i++)
+            member |= info->cred.grouplist[i] == (gid_t)msg->i.gid;
+        int same_owner = (uid_t)msg->i.uid == base->attr->uid || (uid_t)msg->i.uid == (uid_t)-1;
+        if (info->cred.euid != base->attr->uid || !same_owner || !member) {
+            iofunc_client_info_ext_free(&info);
+            return EACCES;
+        }
+    }
     struct open_file *f = (struct open_file *)base;
     int result = qf_chown(&r, ((struct node *)base->attr)->path, msg->i.uid, msg->i.gid,
                           file_info(f));
@@ -272,6 +342,7 @@ static int io_space(resmgr_context_t *ctp, io_space_t *msg, iofunc_ocb_t *base)
     int e = writable();
     if (e)
         return e;
+    mode_t before = base->attr->mode;
     e = iofunc_space_verify(ctp, msg, base, NULL);
     if (e)
         return e;
@@ -304,6 +375,7 @@ static int io_space(resmgr_context_t *ctp, io_space_t *msg, iofunc_ocb_t *base)
         e = -result;
     else {
         base->attr->nbytes = size;
+        drop_special_bits(&r, f, info, before);
         msg->o = size;
         e = _RESMGR_PTR(ctp, &msg->o, sizeof(msg->o));
     }
@@ -312,11 +384,11 @@ static int io_space(resmgr_context_t *ctp, io_space_t *msg, iofunc_ocb_t *base)
 }
 static int io_sync(resmgr_context_t *ctp, io_sync_t *msg, iofunc_ocb_t *base)
 {
-    if (!S_ISREG(base->attr->mode))
-        return EINVAL;
     int e = iofunc_sync_verify(ctp, msg, base);
     if (e)
         return e;
+    if (!S_ISREG(base->attr->mode)) /* fsync() of a directory succeeds natively */
+        return S_ISDIR(base->attr->mode) ? EOK : EINVAL;
     struct qf_request r;
     struct _client_info *info = NULL;
     e = request(ctp, base->ioflag, &r, &info);
@@ -389,11 +461,16 @@ static int io_mknod(resmgr_context_t *ctp, io_mknod_t *msg, iofunc_attr_t *handl
     e = request(ctp, msg->connect.ioflag, &r, &info);
     if (e)
         return e;
-    e = redirect_parent(ctp, (io_open_t *)msg, path, &r, info, 1);
+    e = redirect_parent(ctp, (io_open_t *)msg, path, &r, info, NULL);
     if (e)
         goto done;
     struct stat st;
     int result = qf_getattr(&r, path, &st, NULL);
+    if (!result && S_ISLNK(st.st_mode) && wants_directory(&msg->connect)) {
+        /* mkdir("link/") makes the directory the link names, as natively. */
+        e = redirect_link(ctp, (io_open_t *)msg, path, &r, NULL);
+        goto done;
+    }
     if (!result) {
         e = EEXIST;
         goto done;
@@ -406,6 +483,9 @@ static int io_mknod(resmgr_context_t *ctp, io_mknod_t *msg, iofunc_attr_t *handl
         e = ENOTSUP;
         goto done;
     }
+    e = parent_writable(ctp, &r, path, info);
+    if (e)
+        goto done;
     result = qf_mkdir(&r, path, msg->connect.mode & 07777);
     e = result < 0 ? -result : 0;
     if (!e) {
@@ -434,11 +514,14 @@ static int sticky_check(resmgr_context_t *ctp, struct qf_request *r, char *path,
     result = qf_getattr(r, path, &st, NULL);
     if (result < 0)
         return -result;
-    (void)ctp;
-    if ((p.st_mode & S_ISVTX) && info->cred.euid != 0 && info->cred.euid != p.st_uid &&
-        info->cred.euid != st.st_uid)
-        return EPERM;
-    return 0;
+    if (!(p.st_mode & S_ISVTX) || info->cred.euid == 0 || info->cred.euid == p.st_uid ||
+        info->cred.euid == st.st_uid)
+        return 0;
+    /* QNX's rule has a third way in: the caller may write to the file itself. */
+    iofunc_attr_t a;
+    iofunc_attr_init(&a, st.st_mode, NULL, NULL);
+    update_attr(&a, &st);
+    return iofunc_check_access(ctp, &a, S_IWRITE, info) == EOK ? 0 : EPERM;
 }
 static void rehash_nodes(void)
 {
@@ -571,10 +654,7 @@ static int io_unlink(resmgr_context_t *ctp, io_unlink_t *msg, iofunc_attr_t *han
     e = request(ctp, msg->connect.ioflag, &r, &info);
     if (e)
         return e;
-    e = redirect_parent(ctp, (io_open_t *)msg, path, &r, info, 1);
-    if (e)
-        goto done;
-    e = sticky_check(ctp, &r, path, info);
+    e = redirect_parent(ctp, (io_open_t *)msg, path, &r, info, NULL);
     if (e)
         goto done;
     struct stat st;
@@ -584,14 +664,28 @@ static int io_unlink(resmgr_context_t *ctp, io_unlink_t *msg, iofunc_attr_t *han
         goto done;
     }
     int directory = !!(msg->connect.mode & S_IFDIR);
-    if (directory && !S_ISDIR(st.st_mode)) {
+    if (wants_directory(&msg->connect) && S_ISLNK(st.st_mode)) {
+        e = redirect_link(ctp, (io_open_t *)msg, path, &r, NULL);
+        goto done;
+    }
+    if ((directory || wants_directory(&msg->connect)) && !S_ISDIR(st.st_mode)) {
         e = ENOTDIR;
         goto done;
     }
     if (!directory && S_ISDIR(st.st_mode)) {
-        e = EISDIR;
+        e = EPERM; /* what unlink() of a directory returns on QNX's own filesystems */
         goto done;
     }
+    if (directory && (msg->connect.eflag & _IO_CONNECT_EFLAG_DOT)) {
+        e = EINVAL; /* rmdir("dir/.") */
+        goto done;
+    }
+    /* Natively the sticky rule is reported before write permission. */
+    e = sticky_check(ctp, &r, path, info);
+    if (!e)
+        e = parent_writable(ctp, &r, path, info);
+    if (e)
+        goto done;
     struct hidden_change hidden = {0};
     if (!directory) {
         e = hide_open(&r, path, &hidden);
@@ -657,12 +751,29 @@ static int io_link(resmgr_context_t *ctp, io_link_t *msg, iofunc_attr_t *handle,
     e = request(ctp, msg->connect.ioflag, &r, &info);
     if (e)
         return e;
-    e = redirect_parent(ctp, (io_open_t *)msg, path, &r, info, 1);
+    e = redirect_parent(ctp, (io_open_t *)msg, path, &r, info, NULL);
     if (e)
         goto done;
+    struct stat st;
+    int result = qf_getattr(&r, path, &st, NULL);
+    if (!result && wants_directory(&msg->connect) && S_ISLNK(st.st_mode)) {
+        e = redirect_link(ctp, (io_open_t *)msg, path, &r, NULL);
+        goto done;
+    }
+    if (!result)
+        e = wants_directory(&msg->connect) && !S_ISDIR(st.st_mode) ? ENOTDIR : EEXIST;
+    else if (result != -ENOENT)
+        e = -result;
+    else if (wants_directory(&msg->connect))
+        e = missing_directory(&msg->connect);
+    else
+        e = parent_writable(ctp, &r, path, info);
     if (!e) {
-        int result = qf_symlink(&r, target, path);
+        result = qf_symlink(&r, target, path);
         e = result < 0 ? -result : 0;
+        /* The link belongs to the caller, as a new file or directory does. */
+        if (!e && (e = creation_owner(&r, path, NULL, info)))
+            qf_unlink(&r, path);
     }
 done:
     iofunc_client_info_ext_free(&info);
@@ -683,6 +794,8 @@ static int io_rename(resmgr_context_t *ctp, io_rename_t *msg, iofunc_attr_t *han
     e = extra_path(ctp, &msg->connect, from, 1);
     if (e)
         return e;
+    if (trace_messages)
+        fprintf(stderr, "QFuse rename from=%s to=%s eflag=%x\n", from, to, msg->connect.eflag);
     if (!strcmp(from, "/") || !strcmp(to, "/"))
         return EBUSY;
     if (owned_hidden(from) || owned_hidden(to))
@@ -692,22 +805,59 @@ static int io_rename(resmgr_context_t *ctp, io_rename_t *msg, iofunc_attr_t *han
     e = request(ctp, msg->connect.ioflag, &r, &info);
     if (e)
         return e;
-    e = check_parents(ctp, &r, from, info, 1);
-    if (!e)
-        e = check_parents(ctp, &r, to, info, 1);
-    if (!e)
-        e = sticky_check(ctp, &r, from, info);
-    struct stat exists;
-    int status = qf_getattr(&r, to, &exists, NULL);
-    if (!e && status == 0)
-        e = sticky_check(ctp, &r, to, info);
-    if (e)
-        goto done;
-    if (!strcmp(from, to)) {
-        int result = qf_rename(&r, from, to);
+    /* The client resolved the source's directories when it looked the source
+     * up. A symlink among the destination's is handed back to it below. */
+    e = check_parents(ctp, &r, from, info, 0);
+    struct stat moving, exists;
+    int status = -ENOENT;
+    if (!e) {
+        int result = qf_getattr(&r, from, &moving, NULL);
         e = result < 0 ? -result : 0;
+    }
+    if (!e && !strcmp(from, to)) { /* onto itself: nothing to do and nothing to check */
+        /* except with a trailing "/" or "/.": a link is followed, a file refused */
+        if (wants_directory(&msg->connect) && S_ISLNK(moving.st_mode))
+            e = redirect_link(ctp, (io_open_t *)msg, to, &r, NULL);
+        else if (wants_directory(&msg->connect) && !S_ISDIR(moving.st_mode))
+            e = ENOTDIR;
         goto done;
     }
+    if (!e)
+        e = redirect_parent(ctp, (io_open_t *)msg, to, &r, info,
+                            S_ISDIR(moving.st_mode) ? from : NULL);
+    if (!e) {
+        status = qf_getattr(&r, to, &exists, NULL);
+        int slash = wants_directory(&msg->connect);
+        if (status && status != -ENOENT)
+            e = -status;
+        else if (!status && slash && S_ISLNK(exists.st_mode))
+            e = redirect_link(ctp, (io_open_t *)msg, to, &r, NULL);
+        /* Decided here, before an open destination is hidden: afterwards the
+         * filesystem would no longer see what is being replaced. */
+        else if (!status && S_ISDIR(moving.st_mode) && !S_ISDIR(exists.st_mode))
+            e = ENOTDIR;
+        else if (!status && !S_ISDIR(moving.st_mode) && S_ISDIR(exists.st_mode))
+            e = EISDIR;
+        else if (!status && slash && !S_ISDIR(exists.st_mode))
+            e = ENOTDIR;
+        /* What QNX's own filesystems answer for "new/" and "new/.". */
+        else if (status && slash && !S_ISDIR(moving.st_mode))
+            e = missing_directory(&msg->connect);
+        /* The flag is set when either path ended in "/.". */
+        else if (!status && S_ISDIR(moving.st_mode) &&
+                 (msg->connect.eflag & _IO_CONNECT_EFLAG_DOT) && strcmp(from, to))
+            e = EINVAL;
+    }
+    if (!e)
+        e = sticky_check(ctp, &r, from, info);
+    if (!e && status == 0)
+        e = sticky_check(ctp, &r, to, info);
+    if (!e)
+        e = parent_writable(ctp, &r, from, info);
+    if (!e)
+        e = parent_writable(ctp, &r, to, info);
+    if (e)
+        goto done;
     /* Allocate all namespace changes before mutating backing storage. */
     size_t len = strlen(from);
     size_t count = 0;
@@ -795,7 +945,7 @@ static int io_readlink(resmgr_context_t *ctp, io_readlink_t *msg, iofunc_attr_t 
     e = request(ctp, msg->connect.ioflag, &r, &info);
     if (e)
         return e;
-    e = redirect_parent(ctp, (io_open_t *)msg, path, &r, info, 0);
+    e = redirect_parent(ctp, (io_open_t *)msg, path, &r, info, NULL);
     if (e)
         goto done;
     struct stat st;
@@ -803,6 +953,12 @@ static int io_readlink(resmgr_context_t *ctp, io_readlink_t *msg, iofunc_attr_t 
         int result = qf_getattr(&r, path, &st, NULL);
         if (result < 0)
             e = -result;
+        else if (wants_directory(&msg->connect) && S_ISLNK(st.st_mode)) {
+            /* readlink("link/") asks about what the link names. */
+            e = redirect_link(ctp, (io_open_t *)msg, path, &r, NULL);
+            goto done;
+        } else if (wants_directory(&msg->connect) && !S_ISDIR(st.st_mode))
+            e = ENOTDIR;
         else if (!S_ISLNK(st.st_mode))
             e = EINVAL;
     }
@@ -830,7 +986,7 @@ done:
 static int redirect_link(resmgr_context_t *ctp, io_open_t *msg, const char *path,
                          struct qf_request *r, const char *suffix)
 {
-    if (!suffix && (msg->connect.ioflag & O_NOFOLLOW))
+    if (!suffix && (msg->connect.ioflag & O_NOFOLLOW) && !wants_directory(&msg->connect))
         return ELOOP;
     char target[4097], resolved[8194];
     int result = qf_readlink(r, path, target, sizeof(target));
@@ -906,8 +1062,12 @@ static int io_mount(resmgr_context_t *ctp, io_mount_t *msg, iofunc_attr_t *handl
     return _RESMGR_NOREPLY;
 }
 
+/* Walks the directories of PATH: each must exist, be a directory and be
+ * searchable by the client; a symlink is handed back to the client to follow.
+ * SOURCE, for rename, is the directory being moved: reaching it means the
+ * destination lies inside it. */
 static int redirect_parent(resmgr_context_t *ctp, io_open_t *msg, char *path, struct qf_request *r,
-                           struct _client_info *info, int modify)
+                           struct _client_info *info, const char *source)
 {
     struct stat st;
     int result = qf_getattr(r, "/", &st, NULL);
@@ -918,8 +1078,7 @@ static int redirect_parent(resmgr_context_t *ctp, io_open_t *msg, char *path, st
     iofunc_attr_t attr;
     iofunc_attr_init(&attr, st.st_mode, NULL, NULL);
     update_attr(&attr, &st);
-    int e = iofunc_check_access(
-        ctp, &attr, S_IEXEC | ((modify && !strchr(path + 1, '/')) ? S_IWRITE : 0), info);
+    int e = iofunc_check_access(ctp, &attr, S_IEXEC, info);
     if (e)
         return e;
     for (char *p = path + 1; *p; p++)
@@ -941,8 +1100,9 @@ static int redirect_parent(resmgr_context_t *ctp, io_open_t *msg, char *path, st
             }
             iofunc_attr_init(&attr, st.st_mode, NULL, NULL);
             update_attr(&attr, &st);
-            e = iofunc_check_access(
-                ctp, &attr, S_IEXEC | ((modify && !strchr(p + 1, '/')) ? S_IWRITE : 0), info);
+            e = iofunc_check_access(ctp, &attr, S_IEXEC, info);
+            if (!e && source && !strcmp(path, source))
+                e = EINVAL;
             *p = '/';
             if (e)
                 return e;

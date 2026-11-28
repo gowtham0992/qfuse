@@ -42,7 +42,7 @@ typedef struct {
 
 static inline qfuse_compat_DIR *qfuse_compat_opendir(const char *path)
 {
-    qfuse_compat_DIR *stream = calloc(1, sizeof(*stream));
+    qfuse_compat_DIR *stream = (qfuse_compat_DIR *)calloc(1, sizeof(*stream)); /* C++ too */
     if (!stream)
         return NULL;
     stream->native = opendir(path);

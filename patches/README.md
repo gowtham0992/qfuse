@@ -23,3 +23,8 @@ patches are applied to private build copies.
 `libexfat/platform.h`: compiler built-ins for byte swapping and byte order. The
 driver's FUSE code is unchanged. This patch is GPL-2.0-or-later, matching the
 driver.
+
+`s3fs-qnx.patch` keeps two static mutexes of s3fs-fuse 1.97 alive until the
+process ends: its stat cache, a static object in another file, locks them from
+its destructor, and on QNX they were destroyed first, so every exit aborted.
+This patch is GPL-2.0-or-later, matching s3fs-fuse.

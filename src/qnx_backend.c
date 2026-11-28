@@ -464,9 +464,6 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
 {
     (void)handle;
     (void)extra;
-    if (trace_messages)
-        fprintf(stderr, "QFuse open subtype=%u flags=%x mode=%o\n", msg->connect.subtype,
-                msg->connect.ioflag, msg->connect.mode);
     char path[4097];
     size_t length = msg->connect.path_len;
     if (!length || length > sizeof(path) - 1)
@@ -476,6 +473,10 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         return EINVAL;
     if (path[length] != 0 || strnlen(path + 1, length) != length - 1)
         return EINVAL;
+    if (trace_messages)
+        fprintf(stderr, "QFuse open subtype=%u flags=%x mode=%o eflag=%x path=%s\n",
+                msg->connect.subtype, msg->connect.ioflag, msg->connect.mode, msg->connect.eflag,
+                path);
     struct qf_request r;
     struct _client_info *info = NULL;
     struct node *operation_node = NULL, *pinned = NULL;
@@ -487,7 +488,7 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         error = ENOENT;
         goto done;
     }
-    error = redirect_parent(ctp, msg, path, &r, info, !!(msg->connect.ioflag & O_CREAT));
+    error = redirect_parent(ctp, msg, path, &r, info, NULL);
     if (error)
         goto done;
     if (server.owner->readonly &&
@@ -504,6 +505,12 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         (msg->connect.ioflag & ~O_ACCMODE) |
         ((access_mode & _IO_FLAG_EX) ? O_RDONLY : (access_mode ? access_mode - 1 : O_RDONLY));
     if (result == -ENOENT && (msg->connect.ioflag & O_CREAT)) {
+        /* "name/" and "name/." cannot create a file. Write permission on the
+         * directory is needed only now that the file is known not to exist. */
+        error = wants_directory(&msg->connect) ? missing_directory(&msg->connect)
+                                               : parent_writable(ctp, &r, path, info);
+        if (error)
+            goto done;
         /* A client that stopped waiting must not cause a new side effect. */
         if (request_cancelled()) {
             error = ECANCELED;
@@ -515,7 +522,8 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         /* The file is created by this server, as root. Set-ID bits are only
          * applied once it belongs to the client, so that no root-owned
          * set-ID file exists in between. */
-        mode_t wanted = msg->connect.mode & 07777;
+        /* No sticky bit on a new file: QNX's own filesystems drop it. */
+        mode_t wanted = msg->connect.mode & 07777 & ~S_ISVTX;
         result = qf_create(&r, path, wanted & 0777, &created_fi);
         if (result < 0) {
             error = -result;
@@ -534,6 +542,11 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
             goto done;
         }
         result = qf_getattr(&r, path, &st, &created_fi);
+    } else if (!result && wants_directory(&msg->connect) && !S_ISDIR(st.st_mode)) {
+        /* "name/" and "name/." go through a final symlink, even for lstat()
+         * and O_EXCL, and anything else there is not a directory. */
+        error = S_ISLNK(st.st_mode) ? redirect_link(ctp, msg, path, &r, NULL) : ENOTDIR;
+        goto done;
     } else if (!result && (msg->connect.ioflag & O_CREAT) && (msg->connect.ioflag & O_EXCL)) {
         error = EEXIST;
         goto done;
@@ -647,7 +660,7 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         if (result < 0)
             qf_release(&r, path, &f->handle->fi);
         else
-            n->attr.nbytes = 0;
+            n->attr.nbytes = 0; /* set-ID bits stay, as natively for O_TRUNC */
     }
     if (!result && request_cancelled()) {
         /* The client has gone: attaching would bind a descriptor nobody holds.

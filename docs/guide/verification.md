@@ -63,8 +63,9 @@ the SMP run reused those binaries rather than performing another rebuild.
   a reader, queries independent control, force-stops and remounts.
 
 Reproduction on a prepared native target uses `scripts/run-conformance.sh` modes
-`--local`, `--full`, `--stall`, `--saturation`, `--namespace`, `--readonly-sshfs` and
-`--writable-sshfs`. The SFTP fixture profiles share a port and must run separately.
+`--local`, `--full`, `--stall`, `--saturation`, `--namespace`, `--parity`, `--random`,
+`--readonly-sshfs`, `--writable-sshfs` and `--s3fs`. The SFTP fixture profiles and the
+S3 fixture share a port and must run separately.
 The live-share lab also uses that isolated port and must not overlap them.
 
 `make check` runs host callbacks under address/undefined sanitizers and tests the
@@ -623,6 +624,85 @@ the SSHFS measurement are in
 change is never kept: one counter for the whole mount advances before and
 after every changing callback, and a result is kept only if the counter did
 not move while it was fetched.
+
+## Random operations against the native filesystem
+
+`test-random-ops` makes two empty directories on the guest's own filesystem.
+One is used directly; the other through a QFuse mount of the upstream
+passthrough example. A generator seeded with a number produces a list of
+operations, and each one is run on both: 26 kinds, from `open` with twenty flag
+combinations through `pwrite`, `ftruncate`, `dup`, `rename`, `symlink`,
+`chown` and `utimensat`, on five names up to three directories deep, with paths
+that end in `/` or `/.`, pass through `..`, or are too long. About one in
+seven runs as user 1000 instead of root. The return value, errno, bytes read,
+attributes and directory listings must be the same, and every 250 operations
+the two trees are walked and compared name by name and byte by byte.
+
+When the two differ, the test removes operations while a difference remains
+and prints the shortest list it found, with both results for each step.
+
+On the build before this test, seed 1 differs at operation 55 and is reduced
+to two steps:
+
+```text
+    1  mkdir("d", 0750) as root  ->  0 errno 0
+    2  unlink("d") as root
+         natively:          -1 errno 1
+         through the mount: -1 errno 21
+```
+
+Working through what it found changed QFuse in the ways below; each is now
+part of a named case in `test-parity`, which runs the reduced sequence natively and
+through the mount. Three were wrong results rather than wrong error codes:
+
+- A `pwrite` of no bytes beyond the end of a file made other descriptors see
+  the file as that long.
+- A `write` of no bytes on an `O_APPEND` descriptor moved its position to the
+  end, so the next `read` returned nothing.
+- Renaming a directory onto a file that was open replaced the file instead of
+  failing with `ENOTDIR`.
+
+It also found a crash in a fix of its own before that fix was committed: the
+filesystem process died on an open with `O_TRUNC` by an ordinary user. The
+core dump pointed at the new code, which was removed; natively such an open
+keeps the set-ID bits anyway.
+
+The rest are listed in the [profile](profile.md#behaviour-matched-to-qnxs-own-filesystem):
+paths ending in `/` or `/.`, the order errors are reported in, rename through a
+symlinked directory, ownership of new symlinks, and the sticky and set-ID bits.
+On the previous build all 18 `test-parity` cases fail; on this build all 18
+pass on both guests.
+
+On this build, 60 seeds of 2,000 generated operations each (about 75,000
+compared operations per guest, 478 whole-tree comparisons) gave no difference
+on either guest, and the regression runs ten more seeds. Generated operations
+whose descriptor slot is empty are not run and not counted.
+
+The test checks itself with `--faulty`: the same passthrough source linked with
+a `truncate` that leaves one byte when asked for a length that is 5 more than
+a multiple of 13. QFuse is unchanged. The test must report it and reduce it;
+it does, to two operations (create a file, truncate it).
+
+What the comparison leaves out, and why, is at the top of
+`tests/test_random_ops.c`: a file removed while open is hidden rather than
+removed (the FUSE model), a directory removed while open is not kept alive, a
+group change by a user who does not own the file is refused where QNX's
+filesystem allows it, and when both sides refuse an ordinary user's rename,
+rmdir or unlink, the reason named may differ. It runs one client at a time;
+the concurrency tests are separate. The runs are in
+[random-operations.txt](../proof/random-operations.txt).
+
+## s3fs
+
+`make s3fs` builds s3fs-fuse 1.97 and `test-s3fs` mounts a synthetic S3
+service with it; the [porting guide](porting.md#optional-s3fs-port) lists what
+it covers. Without `patches/s3fs-qnx.patch` the test fails one verdict: s3fs
+aborts with "mutex lock failed" when it stops. With it, 13 verdicts pass on
+both guests, and the service then confirms it holds the expected bytes and
+that every request was correctly signed (5 more). With `QFUSE_DEADLINE=30:50`
+a priority-40 `read()` of an object the service never answers for returned
+`ETIMEDOUT` after 53 ms (ARM) and 51 ms (x86) while another object was read.
+The runs are in [s3fs.txt](../proof/s3fs.txt).
 
 ## exFAT
 

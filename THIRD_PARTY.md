@@ -67,6 +67,14 @@ open; the separate directory-entry adapter remains MIT. Build copies and combine
 executables stay private. Redistributing a combined executable requires preserving
 bindfs's applicable license and corresponding source.
 
+## Optional s3fs baseline
+
+`s3fs.lock.json` pins s3fs-fuse 1.97 by the commit its `v1.97` tag names and by
+archive hash. s3fs-fuse is GPL-2.0-or-later. `patches/s3fs-qnx.patch` changes
+two static mutexes in `src/cache_node.h` and `src/cache_node.cpp` into
+references to mutexes that are constructed at compile time and never destroyed, and carries the same license.
+Build copies and binaries stay outside the repository.
+
 ## Optional exFAT baseline
 
 `exfat.lock.json` pins the exFAT FUSE driver 1.4.0 (relan/exfat) by commit and

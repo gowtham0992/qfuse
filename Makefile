@@ -1,4 +1,4 @@
-.PHONY: all fetch fetch-libfuse fetch-sshfs check fuse3 sshfs install install-sshfs uninstall source bindfs exfat
+.PHONY: all fetch fetch-libfuse fetch-sshfs check fuse3 sshfs install install-sshfs uninstall source bindfs exfat s3fs
 all: fuse3
 fetch: fetch-libfuse fetch-sshfs
 fetch-libfuse:
@@ -29,3 +29,5 @@ bindfs: install
 	bash scripts/build-bindfs.sh
 exfat: install
 	bash scripts/build-exfat.sh
+s3fs: install
+	bash scripts/build-s3fs.sh

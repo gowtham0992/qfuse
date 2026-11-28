@@ -36,9 +36,12 @@ callback is held, late completion after cancellation, busy/forced detach and
 remount. Multithreaded applications must make their own state safe for concurrent
 callbacks. Single-thread mode preserves callback serialization.
 
-The local qnx-ports overlay builds the static library/package from a separate
-source checkout. Maintainer review and external builds are independent evidence;
-providing a recipe alone does not establish adoption or acceptance.
+`scripts/build-native.sh build ARCH DIR` and `install ARCH DIR DESTDIR [PREFIX]`
+build the library and the two tools for one architecture with the SDK's `qcc` and
+install them with the headers and pkg-config files; it is what the qnx-ports
+recipe in `integration/qnx-ports` calls. Maintainer review and external builds
+are independent evidence; providing a recipe alone does not establish adoption
+or acceptance.
 
 ## Optional bindfs port
 

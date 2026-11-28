@@ -163,8 +163,10 @@ over a channel that does not go through the mount.
 - [`src/qnx_admin.inc`](src/qnx_admin.inc) and [`src/mount.c`](src/mount.c): the
   separate management channel (`ChannelCreate()`, `ConnectClientInfoExt()`) and
   the `qfuse-mount` launcher, which uses `TimerTimeout()` for bounded requests.
-- [`integration/qnx-ports/qfuse`](integration/qnx-ports/qfuse): the build recipe
-  in QNX `recurse.mk`/`common.mk` form.
+- [`integration/qnx-ports/qfuse`](integration/qnx-ports/qfuse): the qnx-ports
+  build recipe, in the same six-file form as the ports merged there; it calls
+  [`scripts/build-native.sh`](scripts/build-native.sh), which builds and installs
+  QFuse for one architecture with the SDK's own `qcc`.
 - [`tests/`](tests): native tests that run on the target, using kernel
   timeouts, high-resolution timers, client priorities and procfs thread states.
 - [`docs/proof/`](docs/proof): transcripts from QNX 8.0 guests, including

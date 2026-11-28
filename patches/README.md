@@ -35,7 +35,8 @@ which it also cannot repair. A death between the new pairs leaves clusters
 marked used that nothing refers to. Both were found by
 `tests/test_exfat_campaign.c` on QNX; the shrink case was reproduced under Linux
 FUSE with the same driver. This patch is GPL-2.0-or-later, matching the driver,
-and has not been offered upstream.
+and is offered upstream as
+[relan/exfat#220](https://github.com/relan/exfat/pull/220).
 
 `s3fs-qnx.patch` keeps two static mutexes of s3fs-fuse 1.97 alive until the
 process ends: its stat cache, a static object in another file, locks them from

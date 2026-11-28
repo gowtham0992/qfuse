@@ -742,7 +742,9 @@ clean volume instead, including a file truncated to zero. In a random-kill loop
 under Linux, an interrupted shrink also left the unrepairable error after 2 of
 52 interrupted truncates, and an interrupted rename lost a file. So these are
 properties of the driver, which QFuse runs unchanged. The two fixes are
-written as two small commits on the driver's current master.
+offered upstream as two small commits on the driver's current master,
+[relan/exfat#220](https://github.com/relan/exfat/pull/220), and the rename as an
+issue, [relan/exfat#221](https://github.com/relan/exfat/issues/221).
 
 The test checks itself with `--corrupt`, which changes one byte of a completed
 file inside the image after the first kill: the campaign reports that file as

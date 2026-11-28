@@ -19,8 +19,9 @@
 </p>
 
 <p align="center">
+  <a href="https://gowtham0992.github.io/qfuse/"><b>Website</b></a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="docs/guide/codelab.md">Codelab</a> ·
+  <a href="https://gowtham0992.github.io/qfuse/codelab/">Codelab</a> ·
   <a href="#port-your-own-filesystem">Port your own</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="docs/guide/verification.md">Verification</a> ·

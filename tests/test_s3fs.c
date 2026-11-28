@@ -5,6 +5,9 @@
  * bucket holds, so the host can confirm what QNX wrote (run-conformance.sh
  * --s3fs does that after this test).
  *
+ * QFUSE_S3_REAL_SERVER=1 runs it against another S3 server on the same
+ * address, such as SeaweedFS, and leaves out the last part.
+ *
  * The last part is the QNX one. The service never answers a GET for a key
  * containing "stall". With QFUSE_DEADLINE=30:50 a plain read() of such a file
  * at priority 40 returns ETIMEDOUT after about 50 ms, while another object in
@@ -248,6 +251,15 @@ int main(void)
                holds(MOUNT "/kept/big.bin", BIG) && stat(MOUNT "/scratch", &st);
     verdict(kept, "after a remount the objects, sizes and modes come back from the bucket");
 
+    /* A real S3 server answers every object, so the deadline part needs the
+     * synthetic service; QFUSE_S3_REAL_SERVER=1 leaves it out and says so. */
+    if (getenv("QFUSE_S3_REAL_SERVER")) {
+        printf("INFO the deadline check is left out: it needs the synthetic service, which "
+               "never answers one object\n");
+        stop();
+        alarm(0);
+        return failures ? 1 : 0;
+    }
     pid_t reader = fork();
     CHECK(reader >= 0);
     if (!reader) {

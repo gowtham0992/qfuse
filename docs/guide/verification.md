@@ -718,6 +718,13 @@ a priority-40 `read()` of an object the service never answers for returned
 `ETIMEDOUT` after 53 ms (ARM) and 51 ms (x86) while another object was read.
 The runs are in [s3fs.txt](../proof/s3fs.txt).
 
+Against a real S3 server, SeaweedFS 4.55 in its official container, the same test
+with `QFUSE_S3_REAL_SERVER=1` passes its 11 verdicts on both guests (the deadline
+check needs the synthetic service and is left out). SeaweedFS's own listing then
+shows each object at its size, and the SHA-256 of `data.bin`, `big.bin` and `moved`
+read straight from SeaweedFS matches the bytes the test wrote:
+[s3fs-seaweedfs.txt](../proof/s3fs-seaweedfs.txt).
+
 ## exFAT kill campaign
 
 `test-exfat-campaign` kills the exFAT driver 200 times, each time at a random

@@ -46,7 +46,7 @@ Four filesystems are ported and tested:
 | Read and write exFAT volumes, as used by cameras, Windows and macOS | [exFAT driver 1.4.0](https://github.com/relan/exfat) | 7 lines, [merged upstream](https://github.com/relan/exfat/pull/218) |
 | Mount a laptop or server folder on the target over SSH | [SSHFS 3.7.3](https://github.com/libfuse/sshfs) | none; an optional 11 lines speed up listings |
 | Present a directory with different permissions | [bindfs 1.18.4](https://github.com/mpartel/bindfs) | 4 lines, [merged upstream](https://github.com/mpartel/bindfs/pull/187) |
-| Mount a bucket of Amazon S3, MinIO or another S3-compatible store | [s3fs-fuse 1.97](https://github.com/s3fs-fuse/s3fs-fuse) | none to its FUSE code; 15 added lines fix a shutdown abort. Tested against a synthetic S3 service only |
+| Mount a bucket of Amazon S3, MinIO or another S3-compatible store | [s3fs-fuse 1.97](https://github.com/s3fs-fuse/s3fs-fuse) | none to its FUSE code; 15 added lines fix a shutdown abort. Tested against a synthetic S3 service and SeaweedFS 4.55, not Amazon S3 |
 
 <p align="center">
   <img src="docs/assets/demo-kill-exfat.png" alt="The exFAT driver is killed on QNX; it is checked and served again, and macOS accepts the volume" width="820"><br>

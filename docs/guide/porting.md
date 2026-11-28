@@ -104,8 +104,13 @@ rename, chmod, truncate, append, symlinks, removal, a clean stop on SIGTERM,
 and a remount that reads everything back from the bucket. The service then
 checks that it holds the expected bytes. Finally, with `QFUSE_DEADLINE=30:50`,
 a priority-40 `read()` of an object the service never answers for returns
-`ETIMEDOUT` after about 50 ms while another object is still read. No real S3
-service has been used.
+`ETIMEDOUT` after about 50 ms while another object is still read.
+
+The same test, with `QFUSE_S3_REAL_SERVER=1`, also passes against
+[SeaweedFS](https://github.com/seaweedfs/seaweedfs) 4.55, an open-source storage
+system with an S3 interface, on both guests; only the deadline check is left out,
+since a real server answers every object. The objects SeaweedFS holds afterwards
+have the bytes the test wrote. Amazon S3 itself and MinIO have not been tried.
 
 ## Optional exFAT port
 

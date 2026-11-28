@@ -1,0 +1,73 @@
+s3fs-fuse 1.97 on QNX 8.0 against SeaweedFS (tests/test_s3fs.c with QFUSE_S3_REAL_SERVER=1)
+Recorded 2026-11-28 UTC on the QNX 8.0.0 guests (aarch64le and x86_64, QEMU, 4 CPUs).
+
+Server: SeaweedFS 4.55 (a98c9e271), the official image
+chrislusf/seaweedfs@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9,
+"weed server -s3" on the dev container's loopback, port 2223, reached by the guests
+through QEMU's guest forwarding as http://10.0.2.100:2223, with S3 identity checking
+on (a key pair generated for this run and kept out of the repository). The bucket
+qfuse-test was deleted and created again before each guest's run. MinIO was the
+first choice; its official images now require a registry login, so it was not used.
+
+The test is the one in s3fs.txt; QFUSE_S3_REAL_SERVER=1 leaves out only the last part,
+the deadline on an object the service never answers, which needs the synthetic
+service. After each run, weed shell (not s3fs) lists what SeaweedFS holds.
+
+=== aarch64le
+created bucket qfuse-test
+PASS the bucket is mounted as a QNX path by unmodified s3fs callbacks
+PASS a 200,037-byte object is written and read back byte for byte
+INFO 12 MiB written as a multipart upload and read back in 9852 ms
+PASS a 12 MiB object is uploaded in parts and read back byte for byte
+PASS directories list their objects
+PASS rename moves an object to another directory
+PASS chmod is kept in the object's metadata
+PASS truncate shortens an object and O_APPEND extends one
+PASS a symlink is stored and followed
+PASS unlink and rmdir remove the object and the directory
+INFO s3fs exit status after SIGTERM: 0
+PASS s3fs stops cleanly on SIGTERM and the path is released
+PASS after a remount the objects, sizes and modes come back from the bucket
+INFO the deadline check is left out: it needs the synthetic service, which never answers one object
+exit status 0
+--- what SeaweedFS holds afterwards (weed shell, independent of s3fs)
+-rw-rw----   1 seaweed seaweed   4096 /buckets/qfuse-test/kept/answers
+-rwxrwx---   4 seaweed seaweed 12582912 /buckets/qfuse-test/kept/big.bin
+-rw-rw----   1 seaweed seaweed 200037 /buckets/qfuse-test/kept/data.bin
+-rw-rw----   1 seaweed seaweed      8 /buckets/qfuse-test/kept/link
+-rw-rw----   1 seaweed seaweed    300 /buckets/qfuse-test/kept/moved
+-rw-rw----   1 seaweed seaweed     12 /buckets/qfuse-test/kept/note
+-rw-rw----   1 seaweed seaweed   4096 /buckets/qfuse-test/kept/stall-me
+total 7
+=== x86_64
+created bucket qfuse-test
+PASS the bucket is mounted as a QNX path by unmodified s3fs callbacks
+PASS a 200,037-byte object is written and read back byte for byte
+INFO 12 MiB written as a multipart upload and read back in 7724 ms
+PASS a 12 MiB object is uploaded in parts and read back byte for byte
+PASS directories list their objects
+PASS rename moves an object to another directory
+PASS chmod is kept in the object's metadata
+PASS truncate shortens an object and O_APPEND extends one
+PASS a symlink is stored and followed
+PASS unlink and rmdir remove the object and the directory
+INFO s3fs exit status after SIGTERM: 0
+PASS s3fs stops cleanly on SIGTERM and the path is released
+PASS after a remount the objects, sizes and modes come back from the bucket
+INFO the deadline check is left out: it needs the synthetic service, which never answers one object
+exit status 0
+--- what SeaweedFS holds afterwards (weed shell, independent of s3fs)
+-rw-rw----   1 seaweed seaweed   4096 /buckets/qfuse-test/kept/answers
+-rwxrwx---   4 seaweed seaweed 12582912 /buckets/qfuse-test/kept/big.bin
+-rw-rw----   1 seaweed seaweed 200037 /buckets/qfuse-test/kept/data.bin
+-rw-rw----   1 seaweed seaweed      8 /buckets/qfuse-test/kept/link
+-rw-rw----   1 seaweed seaweed    300 /buckets/qfuse-test/kept/moved
+-rw-rw----   1 seaweed seaweed     12 /buckets/qfuse-test/kept/note
+-rw-rw----   1 seaweed seaweed   4096 /buckets/qfuse-test/kept/stall-me
+total 7
+
+Contents, read straight from SeaweedFS with weed shell fs.cat after the x86 run and
+compared with the SHA-256 of the bytes the test writes:
+data.bin  200,037 bytes     matches
+big.bin   12,582,912 bytes  matches
+moved     300 bytes         matches

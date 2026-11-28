@@ -377,10 +377,11 @@ CSS = r'''
 --paper:#f6f7f5;--surface:#ffffff;--ink:#0b1118;--text:#27323c;--muted:#56636e;--faint:#66727d;--line:#dde2e0;--line-strong:#c3cbcf;
 --accent:#0f766e;--accent-ink:#0b5c55;--accent-soft:#e1f1ed;--amber:#b45309;--amber-soft:#fbefdf;--grid:rgba(11,17,24,.055);
 --term:#0b1118;--term-line:#1d2833;--term-text:#d3dde5;--term-dim:#7f919f;--term-teal:#70e5cf;--term-amber:#f5b041;--term-slate:#a9bccc;
---top:60px;--r:3px}
-@media (prefers-color-scheme:dark){:root{--paper:#0a0f14;--surface:#0f171e;--ink:#eef3f6;--text:#cdd7de;--muted:#9eacb7;--faint:#8794a0;
+--top:60px;--r:3px;
+color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark;--paper:#0a0f14;--surface:#0f171e;--ink:#eef3f6;--text:#cdd7de;--muted:#9eacb7;--faint:#8794a0;
 --line:#1c2731;--line-strong:#2b3a46;--accent:#5fd3bf;--accent-ink:#8ee7d7;--accent-soft:#0f2b27;--amber:#f5b041;--amber-soft:#2a1f0e;
---grid:rgba(255,255,255,.035);--term:#060a0e;--term-line:#18222c}}
+--grid:rgba(255,255,255,.035);--term:#060a0e;--term-line:#18222c}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%;scroll-padding-top:calc(var(--top) + 16px)}
 body{margin:0;background:var(--paper);color:var(--text);font:400 17px/1.65 var(--sans);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 ::selection{background:var(--accent-soft);color:var(--ink)}
@@ -406,7 +407,10 @@ backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) b
 .top nav a:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .top nav a[aria-current]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent);border-radius:0}
 .gh{margin-left:auto;font:500 13px var(--mono);color:var(--muted);text-decoration:none;display:flex;align-items:center;gap:8px}
-.gh:hover{color:var(--ink)}.gh svg{width:18px;height:18px;fill:currentColor}
+.gh:hover{color:var(--ink)}
+.theme{margin-left:14px;width:34px;height:34px;display:grid;place-items:center;color:var(--muted);background:transparent;border:1px solid var(--line);border-radius:var(--r);cursor:pointer}
+.theme:hover{color:var(--ink);border-color:var(--line-strong)}.theme svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.theme .moon,:root[data-theme="dark"] .theme .sun{display:none}:root[data-theme="dark"] .theme .moon{display:block}.gh svg{width:18px;height:18px;fill:currentColor}
 
 /* buttons */
 .btn{display:inline-flex;align-items:center;gap:10px;font:500 15px/1 var(--sans);padding:13px 18px;border-radius:var(--r);
@@ -650,7 +654,7 @@ footer{margin-top:120px;border-top:1px solid var(--line)}
 .content{padding:24px 16px 88px}.sec-head,.scope{grid-template-columns:1fr;gap:12px}
 .top nav a:nth-child(n+4){display:none}}
 @media (max-width:640px){.wrap,.hero{padding-left:16px;padding-right:16px}.top-in{padding:0 16px;gap:10px}.brand small{display:none}
-.gh span{display:none}.top nav a{padding:6px 8px;font-size:14px}
+.gh{display:none}.theme{margin-left:auto}.top nav{gap:0}.top nav a{padding:6px 7px;font-size:14px}
 .hero{padding-top:40px;padding-bottom:48px}.lede{font-size:18px}.term-body{height:400px;font-size:12px;padding:14px}
 .term-bar .where{display:none}
 .facts{grid-template-columns:1fr}.facts div,.facts div:nth-child(3){border-left:0;padding:24px 0;border-top:1px solid var(--line)}.facts div:first-child{border-top:0}
@@ -678,6 +682,12 @@ document.querySelectorAll('figure.code[data-copy]').forEach(function(f){
   b.addEventListener('click',function(){navigator.clipboard.writeText(f.querySelector('code').innerText).then(function(){
     b.textContent='Copied';b.classList.add('ok');setTimeout(function(){b.textContent='Copy';b.classList.remove('ok')},1600)})});
   f.querySelector('figcaption').appendChild(b)});
+
+var th=document.querySelector('.theme');
+if(th)th.addEventListener('click',function(){var d=document.documentElement,dark=d.getAttribute('data-theme')!=='dark';
+  if(dark)d.setAttribute('data-theme','dark');else d.removeAttribute('data-theme');th.setAttribute('aria-pressed',String(dark));
+  try{localStorage.setItem('qfuse-theme',dark?'dark':'light')}catch(e){}});
+if(th)th.setAttribute('aria-pressed',String(document.documentElement.getAttribute('data-theme')==='dark'));
 
 var menu=document.querySelector('.menu'),rail=document.querySelector('.rail');
 if(menu&&rail)menu.addEventListener('click',function(){var o=rail.toggleAttribute('data-open');menu.setAttribute('aria-expanded',String(o))});
@@ -763,6 +773,10 @@ if(q){var group='all',chips=document.querySelectorAll('.chip');
 })();
 '''
 
+THEME_BUTTON = ('<button class="theme" type="button" aria-label="Dark theme" aria-pressed="false" title="Switch light or dark">'
+                '<svg class="sun" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></svg>'
+                '<svg class="moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 10A6 6 0 0 1 6 2.5a6 6 0 1 0 7.5 7.5z"/></svg></button>')
+
 GITHUB_ICON = ('<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 '
                '0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 '
                '1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 '
@@ -785,8 +799,8 @@ def page(title, body, depth, current='', description=''):
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)}</title><meta name="description" content="{html.escape(description)}">
-<meta name="color-scheme" content="light dark"><meta name="theme-color" content="#f6f7f5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0a0f14" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light"><meta name="theme-color" content="#f6f7f5">
+<script>try{{if(localStorage.getItem('qfuse-theme')==='dark')document.documentElement.setAttribute('data-theme','dark')}}catch(e){{}}</script>
 <link rel="icon" href="{up}assets/qfuse-mark.svg">{FONTS}<link rel="stylesheet" href="{up}site.css">
 <meta property="og:title" content="{html.escape(title)}"><meta property="og:description" content="{html.escape(description)}">
 <meta property="og:image" content="{up}assets/qfuse-social.png"><meta name="twitter:card" content="summary_large_image">
@@ -794,7 +808,7 @@ def page(title, body, depth, current='', description=''):
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="top-in"><a class="brand" href="{up}index.html" aria-label="QFuse home"><img src="{up}assets/qfuse-mark.svg" alt="">
 <b>QFuse</b><small>for QNX 8.0</small></a><nav aria-label="Site">{links}</nav>
-<a class="gh" href="{REPO}">{GITHUB_ICON}<span>gowtham0992/qfuse</span></a></div></header>
+<a class="gh" href="{REPO}">{GITHUB_ICON}<span>gowtham0992/qfuse</span></a>{THEME_BUTTON}</div></header>
 {body}
 <footer><div class="foot"><div><a class="brand" href="{up}index.html"><img src="{up}assets/qfuse-mark.svg" alt=""><b>QFuse</b></a>
 <p>Linux FUSE filesystems as native QNX 8.0 resource managers. MIT licensed. Every number on this site is read from a recorded run in the repository when the site is built.</p></div>

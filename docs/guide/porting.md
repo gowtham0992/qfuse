@@ -24,9 +24,8 @@ adapter. Complete, flagged directory attributes map to native QNX stat extras wh
 requested and authorized. Partial hints fall back to ordinary entries; a flagged
 null stat pointer returns EIO and unknown fill flags return ENOTSUP.
 
-Preserve third-party licenses and keep source differences explicit. SSHFS 3.7.3
-guards Linux transport-FD handling and flags complete SFTP directory attributes
-for QNX stat extras. Dependency/build work and compatibility-layer code are
+Preserve third-party licenses and keep source differences explicit. The SSHFS 3.7.7
+patch only flags complete SFTP directory attributes for QNX stat extras. Dependency/build work and compatibility-layer code are
 separate from those application source changes. Inspect
 `patches/sshfs-qnx.patch` for the complete upstream delta.
 

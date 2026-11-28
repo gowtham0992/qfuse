@@ -6,7 +6,7 @@ adapter described in the [porting guide](../docs/guide/porting.md).
 SSHFS builds and runs without a source change: QFuse's `fuse_session_fd()`
 returns -1, and SSHFS only warns that it could not set close-on-exec on a FUSE
 descriptor that does not exist here. `sshfs-qnx.patch` is an optional
-optimisation applied to the pinned SSHFS 3.7.3: on QNX, directory entries that
+optimisation applied to the pinned SSHFS 3.7.7: on QNX, directory entries that
 carry complete SFTP attributes are flagged `FUSE_FILL_DIR_PLUS`, so a directory
 listing can answer the stat calls that follow it. The callbacks and SFTP
 protocol code remain upstream. This patch is GPL-2.0-only.

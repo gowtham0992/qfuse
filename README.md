@@ -44,7 +44,7 @@ Four filesystems are ported and tested:
 | You want to | Filesystem | Change to its source |
 | --- | --- | --- |
 | Read and write exFAT volumes, as used by cameras, Windows and macOS | [exFAT driver 1.4.0](https://github.com/relan/exfat) | 7 lines, [merged upstream](https://github.com/relan/exfat/pull/218) |
-| Mount a laptop or server folder on the target over SSH | [SSHFS 3.7.3](https://github.com/libfuse/sshfs) | none; an optional 11 lines speed up listings |
+| Mount a laptop or server folder on the target over SSH | [SSHFS 3.7.7](https://github.com/libfuse/sshfs) | none; an optional 14 lines speed up listings |
 | Present a directory with different permissions | [bindfs 1.18.4](https://github.com/mpartel/bindfs) | 4 lines, [merged upstream](https://github.com/mpartel/bindfs/pull/187) |
 | Mount a bucket of Amazon S3, MinIO or another S3-compatible store | [s3fs-fuse 1.97](https://github.com/s3fs-fuse/s3fs-fuse) | none to its FUSE code; 15 added lines fix a shutdown abort. Tested against a synthetic S3 service and SeaweedFS 4.55, not Amazon S3 |
 
@@ -310,7 +310,7 @@ The ports are pinned to releases and fetched by URL; this repository holds the
 porting layer and build work, not upstream history:
 [libfuse 3.16.2](https://github.com/libfuse/libfuse) (the API being provided,
 its option parser and the hello and passthrough examples, which build
-unchanged), [SSHFS 3.7.3](https://github.com/libfuse/sshfs), the
+unchanged), [SSHFS 3.7.7](https://github.com/libfuse/sshfs), the
 [exFAT driver 1.4.0](https://github.com/relan/exfat) and
 [bindfs 1.18.4](https://github.com/mpartel/bindfs).
 
@@ -327,9 +327,13 @@ for QNX 8.0 as they are. The ports here are still pinned to the last releases
 (exFAT 1.4.0, bindfs 1.18.4), which predate the merges and so carry the same
 small patches.
 
-SSHFS needs no change: upstream's current 3.7.7 was built unmodified and
-passes the same checks. The pinned 3.7.3 build carries one optional patch that
-lets a directory listing answer the `stat` calls that follow it. Before the two
+SSHFS needs no change: upstream's 3.7.7 builds unmodified and passes the same
+checks. The pinned 3.7.7 build carries one optional patch that lets a directory
+listing answer the `stat` calls that follow it. The pin moved from 3.7.3 to
+3.7.7 for two 2026 SSHFS advisories, CVE-2026-47187 and CVE-2026-48711: both
+reproduce on QNX with 3.7.3 (an SFTP server's symlink read a file on the QNX
+machine itself, and a crafted mount source ran a command) and neither does with
+3.7.7 ([sshfs-advisories.txt](docs/proof/sshfs-advisories.txt)). Before the two
 patches were offered, each was built and tested on QNX against its project's
 current branch ([upstream-current.txt](docs/proof/upstream-current.txt)). These
 are tested baselines, not a claim that every FUSE program or mount option

@@ -490,6 +490,46 @@ Both were merged by their maintainers on 22 November 2026, so the exFAT
 driver's and bindfs's development branches now build for QNX 8.0 without a
 patch. The pinned releases used here predate the merges.
 
+## SSHFS security advisories
+
+SSHFS 3.7.6 fixed two advisories published in 2026, and the port was pinned to
+3.7.3 until 28 November 2026. Both apply on QNX:
+
+- **CVE-2026-47187** (critical): an SFTP server returns symlink targets that
+  leave the mount. On Linux the kernel resolves them on the client; on QNX a
+  resource manager that answers with a symlink makes the client resolve the
+  target in its own namespace, so the effect is the same.
+- **CVE-2026-48711** (high): a mount source such as
+  `[-oProxyCommand=CMD]:/path`, with a path-valued `sftp_server`, makes `ssh`
+  run `CMD` on the client.
+
+`tests/test_sshfs_symlinks.c` checks both against a real OpenSSH SFTP server.
+The share holds three symlinks:
+
+- one inside the share, which must keep working;
+- one absolute and one `../`-relative, both pointing at a file the test writes
+  on the QNX guest.
+
+The test then starts SSHFS with the crafted source.
+
+**With 3.7.3, on both guests:**
+- both escaping symlinks read the QNX machine's own file;
+- the crafted source ran its command.
+
+**With 3.7.7:**
+- the escaping symlinks return `EPERM`, which is upstream's new default,
+  `contain_symlinks`;
+- the symlink inside the share still works;
+- nothing runs.
+
+The read-only and writable SSHFS suites pass unchanged on 3.7.7
+([sshfs-advisories.txt](../proof/sshfs-advisories.txt)).
+
+The optional QNX patch was rebased onto 3.7.7's new directory-listing code: 14
+added lines, previously 11. Upstream's `contain_symlinks` rejects every
+absolute symlink target, including harmless ones on a trusted server.
+`-o no_contain_symlinks` turns it off for a server you control.
+
 ## Real-time foundation
 
 `test-realtime` confines itself, a filesystem and four priority-10 clients to

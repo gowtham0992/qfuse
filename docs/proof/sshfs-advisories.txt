@@ -1,0 +1,90 @@
+SSHFS against the two 2026 SSHFS advisories, on QNX 8.0
+Author-run, 2026-11-28 UTC, QNX 8.0.0 QEMU guests (aarch64le and x86_64, four CPUs), the same
+QFuse library throughout. Only the SSHFS source differs: the previously pinned 3.7.3 and the
+newly pinned 3.7.7 (sshfs-dependencies.lock.json), each with patches/sshfs-qnx.patch.
+
+The advisories: CVE-2026-47187 (GHSA-pjv6-2c3f-r357, critical): an SFTP server's symlink targets
+leave the mount and are resolved on the client's own filesystem. CVE-2026-48711
+(GHSA-mm85-q63v-4476, high): a mount source "[-oProxyCommand=CMD]:/path" with a path-valued
+sftp_server makes ssh run CMD on the client. Both were fixed upstream in 3.7.6.
+
+On QNX the first one applies through QFuse too: a resource manager that answers with a symlink
+makes the client resolve the target in its own namespace. tests/test_sshfs_symlinks.c mounts the
+read-only fixture with a real OpenSSH SFTP server whose share holds cve/ok -> target.txt,
+cve/leak-absolute -> /data/qfuse/cve-local-secret and
+cve/leak-relative -> ../../../../../../../../data/qfuse/cve-local-secret (scripts/sshfs-symlink-fixture.sh),
+writes that secret file on the QNX guest, and tries to read it through the mount. It then starts
+SSHFS with the crafted source and checks whether the command ran. FUSE-related startup lines left out.
+
+1. SSHFS 3.7.3 (the pin before this change)
+-------------------------------------------------------------------------------
+--- aarch64le
+PASS a symlink inside the share still works: cve/ok -> target.txt reads "inside"
+FAIL CVE-2026-47187: cve/leak-absolute read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "/data/qfuse/cve-local-secret")
+FAIL CVE-2026-47187: cve/leak-relative read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "../../../../../../../../data/qfuse/cve-local-secret")
+FAIL CVE-2026-48711: the mount source "[-oProxyCommand=...]:/data" made ssh run a command on QNX
+FAIL SSHFS 2026 advisories on QNX: 3 failure(s)
+exit status 1
+--- x86_64
+PASS a symlink inside the share still works: cve/ok -> target.txt reads "inside"
+FAIL CVE-2026-47187: cve/leak-absolute read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "/data/qfuse/cve-local-secret")
+FAIL CVE-2026-47187: cve/leak-relative read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "../../../../../../../../data/qfuse/cve-local-secret")
+FAIL CVE-2026-48711: the mount source "[-oProxyCommand=...]:/data" made ssh run a command on QNX
+FAIL SSHFS 2026 advisories on QNX: 3 failure(s)
+exit status 1
+
+2. SSHFS 3.7.7 (the new pin)
+-------------------------------------------------------------------------------
+--- aarch64le
+PASS a symlink inside the share still works: cve/ok -> target.txt reads "inside"
+PASS CVE-2026-47187: cve/leak-absolute does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/leak-relative does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-48711: the mount source "[-oProxyCommand=...]:/data" ran nothing on QNX
+PASS SSHFS 2026 advisories on QNX: 0 failure(s)
+exit status 0
+--- x86_64
+PASS a symlink inside the share still works: cve/ok -> target.txt reads "inside"
+PASS CVE-2026-47187: cve/leak-absolute does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/leak-relative does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-48711: the mount source "[-oProxyCommand=...]:/data" ran nothing on QNX
+PASS SSHFS 2026 advisories on QNX: 0 failure(s)
+exit status 0
+
+3. The existing SSHFS suites on 3.7.7 (run-conformance.sh --readonly-sshfs, --writable-sshfs)
+-------------------------------------------------------------------------------
+The read-only suite runs test-sshfs at normal and high priority, then the expected negative
+connection check with a wrong host key.
+--- aarch64le read-only
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS negative connection: authentication failure exits and detaches the staged mount
+--- aarch64le writable
+PASS SSHFS concurrent namespace: 8 clients create/write/rename/read/unlink independent files
+PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod, timestamps, rename, symlink, statfs and persisted remount
+--- x86_64 read-only
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS negative connection: authentication failure exits and detaches the staged mount
+--- x86_64 writable
+PASS SSHFS concurrent namespace: 8 clients create/write/rename/read/unlink independent files
+PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod, timestamps, rename, symlink, statfs and persisted remount
+
+--- qfuse-sshfs --version on each guest
+SSHFS version 3.7.7
+FUSE library version QFuse prototype; libfuse 3.16.2 high-level baseline

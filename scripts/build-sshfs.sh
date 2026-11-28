@@ -22,7 +22,8 @@ bash scripts/build-qnx-mount.sh
 mkdir -p build/qnx/sshfs
 cp .cache/sshfs/sshfs.c build/qnx/sshfs/sshfs.c
 patch --silent build/qnx/sshfs/sshfs.c < patches/sshfs-qnx.patch
-printf '#define PACKAGE_VERSION "3.7.3"\n#define IDMAP_DEFAULT "none"\n' > build/qnx/sshfs/config.h
+version=$(python3 -c "import json;print(json.load(open('sshfs-dependencies.lock.json'))['sshfs_version'])")
+printf '#define PACKAGE_VERSION "%s"\n#define IDMAP_DEFAULT "none"\n' "$version" > build/qnx/sshfs/config.h
 export PKG_CONFIG_LIBDIR=$sysroot/usr/lib/pkgconfig:$sysroot/usr/share/pkgconfig
 export PKG_CONFIG_SYSROOT_DIR=$sysroot
 read -r -a glib_flags <<< "$(pkg-config --cflags glib-2.0 gthread-2.0)"
@@ -37,6 +38,7 @@ qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 \
     -Wall -Wextra -Werror tests/test_sshfs.c -o build/qnx/test-sshfs
 
 qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra -Werror tests/test_sshfs_write.c -o build/qnx/test-sshfs-write
+qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra -Werror tests/test_sshfs_symlinks.c -o build/qnx/test-sshfs-symlinks
 qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 \
     -I"$sysroot/usr/include" $(pkg-config --cflags glib-2.0 libffi) tests/test_dependencies.c \
     -L"$sysroot/usr/lib" $(pkg-config --libs glib-2.0 libffi) -lm -lsocket -o build/qnx/test-dependencies

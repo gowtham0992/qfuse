@@ -1,27 +1,49 @@
 --- a/sshfs.c
 +++ b/sshfs.c
-@@ -974,13 +974,22 @@
+@@ -235,6 +235,7 @@
+ struct dir_entry {
+ 	char *name;
+ 	struct stat stbuf;
++	int plus;	/* complete attributes: may fill as FUSE_FILL_DIR_PLUS */
+ };
+ 
+ struct dir_handle {
+@@ -998,10 +999,14 @@
+ 		if (buf_get_string(buf, &name) == -1)
  			return -EIO;
  		if (buf_get_string(buf, &longname) != -1) {
++			int attr_flags = 0;
  			free(longname);
 -			err = buf_get_attrs(buf, &stbuf, NULL);
-+			int attr_flags = 0;
 +			err = buf_get_attrs(buf, &stbuf, &attr_flags);
  			if (!err) {
- 				if (sshfs.follow_symlinks &&
- 				    S_ISLNK(stbuf.st_mode)) {
- 					stbuf.st_mode = 0;
- 				}
--				filler(dbuf, name, &stbuf, 0, 0);
-+				enum fuse_fill_dir_flags fill_flags = 0;
-+#ifdef __QNXNTO__
+ 				struct dir_entry *entry;
 +				/* Only complete SFTP attributes may become QNX stat extras. */
 +				int required = SSH_FILEXFER_ATTR_SIZE | SSH_FILEXFER_ATTR_UIDGID |
 +					SSH_FILEXFER_ATTR_PERMISSIONS | SSH_FILEXFER_ATTR_ACMODTIME;
-+				if (!sshfs.follow_symlinks && (attr_flags & required) == required)
-+					fill_flags = FUSE_FILL_DIR_PLUS;
-+#endif
-+				filler(dbuf, name, &stbuf, 0, fill_flags);
+ 				if (sshfs.follow_symlinks &&
+ 				    S_ISLNK(stbuf.st_mode)) {
+ 					stbuf.st_mode = 0;
+@@ -1009,6 +1014,8 @@
+ 				entry = g_new(struct dir_entry, 1);
+ 				entry->name = name;
+ 				entry->stbuf = stbuf;
++				entry->plus = !sshfs.follow_symlinks &&
++					(attr_flags & required) == required;
+ 				g_ptr_array_add(entries, entry);
+ 				name = NULL; /* ownership passed to entry */
  			}
- 		}
- 		free(name);
+@@ -2551,7 +2558,12 @@
+ 	 */
+ 	for (i = 0; i < handle->entries->len; i++) {
+ 		struct dir_entry *entry = g_ptr_array_index(handle->entries, i);
+-		filler(dbuf, entry->name, &entry->stbuf, 0, 0);
++		enum fuse_fill_dir_flags fill_flags = 0;
++#ifdef __QNXNTO__
++		if (entry->plus)
++			fill_flags = FUSE_FILL_DIR_PLUS;
++#endif
++		filler(dbuf, entry->name, &entry->stbuf, 0, fill_flags);
+ 	}
+ 
+ 	return 0;

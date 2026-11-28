@@ -24,6 +24,19 @@ patches are applied to private build copies.
 driver's FUSE code is unchanged. This patch is GPL-2.0-or-later, matching the
 driver.
 
+`exfat-crash-order.patch` changes the order of two pairs of writes in the exFAT
+driver 1.4.0, so that a driver that dies between them leaves a volume
+`exfatfsck` accepts. Shrinking a file now records the smaller size before the
+cluster chain is cut; before, the chain could end before the size the entry
+recorded, which `exfatfsck` 1.4.0 reports as an invalid cluster and cannot
+repair. Writing a file or directory entry now writes the changed cluster bitmap
+first; before, an entry could point to clusters the bitmap still called free,
+which it also cannot repair. A death between the new pairs leaves clusters
+marked used that nothing refers to. Both were found by
+`tests/test_exfat_campaign.c` on QNX; the shrink case was reproduced under Linux
+FUSE with the same driver. This patch is GPL-2.0-or-later, matching the driver,
+and has not been offered upstream.
+
 `s3fs-qnx.patch` keeps two static mutexes of s3fs-fuse 1.97 alive until the
 process ends: its stat cache, a static object in another file, locks them from
 its destructor, and on QNX they were destroyed first, so every exit aborted.

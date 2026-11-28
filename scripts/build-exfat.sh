@@ -29,6 +29,11 @@ with tarfile.open(archive) as source:
 PY
 cd "$port_root"
 patch --batch -p1 < "$project_root/patches/exfat-qnx.patch"
+# Found by tests/test_exfat_campaign.c: see patches/README.md. Set
+# QFUSE_EXFAT_CRASH_ORDER=0 to build the driver without it, for comparison.
+if [[ ${QFUSE_EXFAT_CRASH_ORDER:-1} != 0 ]]; then
+    patch --batch -p1 < "$project_root/patches/exfat-crash-order.patch"
+fi
 export QFUSE_COMPILER_FAILURE_FILE="$port_root/compiler-failure"
 export PKG_CONFIG_LIBDIR=$QFUSE_INSTALL_PREFIX/lib/pkgconfig
 unset PKG_CONFIG_SYSROOT_DIR
@@ -40,6 +45,7 @@ compile "${flags[@]}" libexfat/*.c mkfs/*.c -o "$port_root/mkexfatfs"
 compile "${flags[@]}" libexfat/*.c fsck/main.c -o "$port_root/exfatfsck"
 compile -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Wall -Wextra -Werror "$project_root/tests/test_exfat.c" -o "$port_root/test-exfat"
 compile -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Wall -Wextra -Werror "$project_root/tests/test_exfat_crash.c" -o "$port_root/test-exfat-crash"
+compile -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -Wall -Wextra -Werror "$project_root/tests/test_exfat_campaign.c" -o "$port_root/test-exfat-campaign"
 [[ ! -e $QFUSE_COMPILER_FAILURE_FILE ]]
 ln -sfn "$port_root" "$QFUSE_BUILD_PARENT/exfat-latest"
 printf 'Built exFAT driver: %s/mount.exfat-fuse\n' "$port_root"

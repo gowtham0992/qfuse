@@ -209,6 +209,11 @@ execution from host-only checks and lists the exact qualifications.
 - The exFAT driver killed three times in the middle of a write: checked and
   served again each time, every completed file intact, and the volume accepted
   afterwards by `exfatfsck` and by macOS's `fsck_exfat`.
+- An automated campaign killed the exFAT driver 200 times per guest at random
+  points. It found three ways the driver itself can leave a volume `exfatfsck`
+  cannot repair, the same under Linux FUSE. A reordering patch removes two of
+  them (10 of 400 kills before, 0 of 400 after); an interrupted rename can
+  still lose the file.
 - One read or write call of any size is completed in full; `init` is told real
   transfer sizes and what it chooses is honoured; `readdir` is asked for
   attributes when the client wants them; a filesystem with `mknod` and `open`

@@ -79,7 +79,9 @@ Build copies and binaries stay outside the repository.
 
 `exfat.lock.json` pins the exFAT FUSE driver 1.4.0 (relan/exfat) by commit and
 archive hash. The driver and its `mkexfatfs` tool retain GPL-2.0-or-later terms.
-The QNX patch adds a QNX branch to `libexfat/platform.h`. Build copies and
+The QNX patch adds a QNX branch to `libexfat/platform.h`; the crash-order patch
+reorders writes in `libexfat/cluster.c` and `libexfat/node.c` and carries the
+same license. Build copies and
 combined executables stay private. Redistributing a combined executable requires
 preserving the driver's license and corresponding source.
 

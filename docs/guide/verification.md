@@ -704,6 +704,52 @@ a priority-40 `read()` of an object the service never answers for returned
 `ETIMEDOUT` after 53 ms (ARM) and 51 ms (x86) while another object was read.
 The runs are in [s3fs.txt](../proof/s3fs.txt).
 
+## exFAT kill campaign
+
+`test-exfat-campaign` kills the exFAT driver 200 times, each time at a random
+moment while a client runs a random mix of creates (half of them synced),
+truncates, renames, removals, `mkdir` and `rmdir`. After each kill,
+`exfatfsck -n` records whether the volume needs repair, `exfatfsck -p` repairs
+it, a second `exfatfsck -n` must find no errors, and the remounted volume must
+still hold every operation that had completed: each file with its exact bytes,
+each directory, and nothing that was removed. The operation in progress at the
+kill may have happened or not, and is resolved from what is found. A finding is
+recorded with that operation, and the campaign goes on with a fresh volume.
+
+It found three crash-ordering problems in the exFAT driver itself, all of which
+`exfatfsck` 1.4.0 cannot repair or undo:
+
+| Interrupted operation | What is left | Without the patch | With it |
+| --- | --- | ---: | ---: |
+| Shrinking a file | The entry records more data than its cluster chain holds; reading the file fails with `EIO` | 8 of 400 kills | 0 of 400 |
+| Writing an entry for a new or grown file or directory | The entry points to a cluster the bitmap marks free | 2 of 400 | 0 of 400 |
+| Rename | The file is under neither name | 1 of 400 | 1 of 400 |
+
+The counts are from one 200-kill run per guest for each driver build, with the
+same seed. `patches/exfat-crash-order.patch` reorders the writes for the first
+two: the smaller size is recorded before the chain is cut, and the cluster bitmap
+is written before any entry that uses it. A process that dies in between now
+leaves clusters marked used that nothing refers to, which is harmless. The rename
+is left alone: the driver erases the old entry before writing the new one, and
+the reverse order would briefly leave two names sharing one file's clusters, so
+that deleting either later would damage the other. It needs a design change in
+the driver, not a reordering.
+
+Under real Linux FUSE, with the same driver source and no QFuse involved, an
+interrupted shrink left the same unrepairable error after 2 of 52 interrupted
+truncates, and none with the patch; an interrupted rename also lost a file. So
+these are properties of the driver, which QFuse runs unchanged.
+
+The test checks itself with `--corrupt`, which changes one byte of a completed
+file inside the image after the first kill: the campaign reports that file as
+changed. It prints two verdicts, one for the volumes and one for the completed
+operations, so that the known rename case fails its own line without hiding the
+rest. With the patch, the volume verdict passes on both guests and the
+operations verdict fails on ARM for the one rename. The runs, the Linux
+reference and a QNX observation made along the way (a stopped client that stays
+stopped after `SIGKILL`) are in
+[exfat-campaign.txt](../proof/exfat-campaign.txt).
+
 ## exFAT
 
 `test-exfat` formats a 32 MiB image on the target with the ported `mkexfatfs`,

@@ -113,6 +113,13 @@ package. The whole source change is seven lines of code: a QNX branch in the dri
 Nothing in the driver's FUSE code is changed. The driver is not thread-safe and
 asks for single-threaded operation (`-s`); QFuse then serializes its callbacks.
 
+The build also applies `patches/exfat-crash-order.patch`, which changes the order
+of two pairs of writes so that a driver killed between them leaves a volume
+`exfatfsck` can still accept. It was found by a 200-kill campaign on each guest
+and does not touch the FUSE code either; `QFUSE_EXFAT_CRASH_ORDER=0` builds the
+driver without it. The driver's rename is still not safe to interrupt: see
+[the campaign](verification.md#exfat-kill-campaign).
+
 On QNX, after deploying `mount.exfat-fuse` and `mkexfatfs`:
 
 ```sh

@@ -39,8 +39,9 @@ build() {
 }
 
 check() {
-	# The callback core, the writable core and the path gate, built with the
-	# same compiler and run in-process; no mount and no root needed.
+	# The callback core, the writable core, handle scope and the path gate,
+	# built with the same compiler and run in-process; no mount and no root
+	# needed.
 	python3 scripts/test-host.py --native --junit "$builddir/test-results/junit-core.xml"
 }
 

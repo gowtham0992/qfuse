@@ -35,3 +35,8 @@ package() {
 	install -Dm644 README.md ChangeLog.rst AUTHORS -t "$pkgdir"/usr/share/doc/$pkgname/
 	install -Dm644 COPYING "$pkgdir"/usr/share/licenses/$pkgname/COPYING
 }
+
+sha512sums="
+874bba77e566def8211fb4b743385830daa89b3c0826de9e878aed4c558529a9d0c0fe785dfa803db7bbebf4ebfd4f65253d2ae4e87225c13b343daa787902ea  sshfs-3.7.7.tar.xz
+e820c9f572727ca9f88d8de2b2cf03efa3d593384a3b18fd0fb8d86e296fe02705ebbccb3082de54bc603cc113824e109a34357baf47c7430e8f5225ef377ebe  install-helper-portable-ln.patch
+"

@@ -111,3 +111,47 @@ Then apk add sshfs and a mount of a folder served by the system's own sshd, with
 default options: listings, a read and a write through the mount, and a clean stop, on both.
 That run first exposed a QFuse bug (SSHFS's directory cache crashed in releasedir on any
 listing); see fi-scope.txt for it and its fix. The runs above are with the fixed library.
+
+5. The committed recipes, from the real downloads (after tagging v0.9.0)
+-------------------------------------------------------------------------------
+integration/aports/{qfuse,sshfs} exactly as committed, with their sha512sums, copied to both
+systems with no local source files: abuild fetched the v0.9.0 tag tarball of this repository
+and the libfuse and SSHFS release tarballs from GitHub and checked them.
+--- aarch64
+qfuse abuild exit 0
+/var/cache/distfiles/qfuse-0.9.0.tar.gz: OK
+/var/cache/distfiles/fuse-3.16.2.tar.gz: OK
+PASS upstream hello: options, init, metadata, listing, open, reads, errors, shutdown
+PASS core: caller context isolation, lifecycle, missing callbacks, oversized replies
+PASS writable core: callback state, caller context, handles, bounds and missing operations
+PASS handle scope: only open, create and opendir set the handle; readdir, release and the other callbacks get a copy, as in libfuse
+PASS path gate: independent siblings, atomic rename and conflicting FIFO fairness
+PASS path gate: cancellation removes a queued writer and wakes compatible readers
+sshfs abuild exit 0
+/var/cache/distfiles/sshfs-3.7.7.tar.xz: OK
+/tmp/tagbuild/aports/sshfs/install-helper-portable-ln.patch: OK
+Ok:                1   
+Fail:              0   
+>>> sshfs-doc: Create sshfs-doc-3.7.7-r0.apk
+>>> sshfs: Create sshfs-3.7.7-r0.apk
+OK: 678 MiB in 147 packages
+--- x86_64
+qfuse abuild exit 0
+/var/cache/distfiles/qfuse-0.9.0.tar.gz: OK
+/var/cache/distfiles/fuse-3.16.2.tar.gz: OK
+PASS upstream hello: options, init, metadata, listing, open, reads, errors, shutdown
+PASS core: caller context isolation, lifecycle, missing callbacks, oversized replies
+PASS writable core: callback state, caller context, handles, bounds and missing operations
+PASS handle scope: only open, create and opendir set the handle; readdir, release and the other callbacks get a copy, as in libfuse
+PASS path gate: independent siblings, atomic rename and conflicting FIFO fairness
+PASS path gate: cancellation removes a queued writer and wakes compatible readers
+sshfs abuild exit 0
+/var/cache/distfiles/sshfs-3.7.7.tar.xz: OK
+/tmp/tagbuild/aports/sshfs/install-helper-portable-ln.patch: OK
+Ok:                1   
+Fail:              0   
+>>> sshfs-doc: Create sshfs-doc-3.7.7-r0.apk
+>>> sshfs: Create sshfs-3.7.7-r0.apk
+OK: 680 MiB in 150 packages
+Then, on each: an SSHFS mount with SSHFS's default options through the installed packages:
+ls -l ok; read: tagged; /tmp/sm: ready; Stopped /tmp/sm

@@ -25,7 +25,7 @@ functions, and `install-helper-portable-ln.patch` replaces GNU `ln --relative` i
 SSHFS's install script, which BusyBox's `ln` (and so QNX's) does not have; that
 patch is meant for upstream. `check()` runs SSHFS's own `unit` test suite.
 
-Status: built and tested on QNX 8.0 self-hosted systems for both architectures
+Status: built and tested on QNX 8.0 self-hosted systems for both architectures, from the published `v0.9.0` tag
 ([aports-qfuse.txt](../../docs/proof/aports-qfuse.txt)); not yet submitted. The
 build-from-source route in the main README and the
 [qnx-ports/build-files recipe](../qnx-ports) stay as they are.

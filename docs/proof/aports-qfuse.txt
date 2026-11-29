@@ -1,0 +1,95 @@
+QFuse as an apk package, built natively on QNX (integration/aports/qfuse/APKBUILD)
+Author-run, 2026-11-29 UTC. Two QNX 8.0 self-hosted build systems, one x86_64 and one aarch64,
+each made with QNX's own mkdistro from QNX's public package repository (repo.oss.qnx.com 8.0.3
+and 8.0.5) plus QNX's SDP 8.0.5 components wrapped by QNX's build-qsc-apk from the author's
+licensed Software Center account. They run in QEMU (q35 + UEFI for x86_64, virt for aarch64)
+under emulation. Nothing from the SDP is in this repository. Every command below ran on the
+QNX system itself; there is no cross-compiler in these runs.
+
+QNX's contribution rules for qnx-ports/aports (codelab "Contributing Self-Hosted Open-Source
+Packages to QNX OSS", v1.2) require a native build on both architectures, a check() that writes
+JUnit XML, SPDX licences, a named maintainer and a tagged release. The APKBUILD downloads the
+QFuse release tarball and libfuse's fuse-3.16.2 release tarball; prepare() copies the 13 libfuse
+files QFuse uses from that tarball, and the build checks each against upstream.lock.json
+(all 13 are byte-identical to the pinned files). The runs below used a local tarball of the
+current tree in place of the not-yet-tagged v0.9.0 download.
+
+1. Before: the existing build scripts on QNX itself (aarch64)
+-------------------------------------------------------------------------------
+== build-native.sh on QNX itself (HEAD)
+build-native.sh: source qnxsdp-env.sh first
+exit status 2
+== test-host.py on QNX itself (HEAD)
+  File "/usr/lib/python3.14/subprocess.py", line 577, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['cc', '-std=c11', '-D_DEFAULT_SOURCE', '-D_DARWIN_C_SOURCE', '-D_FILE_OFFSET_BITS=64', '-g', '-O1', '-fno-omit-frame-pointer', '-I/tmp/qfuse-before/include', '-I/tmp/qfuse-before/.cache/libfuse/include', '-I/tmp/qfuse-before/build/host', '-fsanitize=address,undefined', '-Wall', '-Wextra', '-Werror', '-c', '/tmp/qfuse-before/src/core.c', '-o', '/tmp/qfuse-before/build/host/core.o']' returned non-zero exit status 1.
+exit status 1
+
+build-native.sh required the SDK's qcc and test-host.py forced sanitizers that QNX's clang does
+not ship. After this change build-native.sh takes QFUSE_NATIVE=1 (uses $CC/$AR) and
+test-host.py takes --native (no sanitizers, runs the tests) and --junit FILE.
+
+2. abuild -r on each system
+-------------------------------------------------------------------------------
+--- x86_64
+QNX localhost 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64 QNX
+QNX clang version 22.1.8
+abuild 3.16.0_p5-r0
+qfuse: libfuse3 for QNX: Linux FUSE 3 filesystems as native resource managers
+qfuse: 66 KiB
+qfuse-dev: libfuse3 for QNX: Linux FUSE 3 filesystems as native resource managers (development files)
+qfuse-dev: 606 KiB
+qnx-gcc: Self-hosted QNX toolchain
+qnx-gcc: 30 MiB
+>>> qfuse: Installing for build: build-base bash python3 qnx-microkernel-dev qnx-libslog2-dev qnx-fs-core-dev
+PASS upstream hello: options, init, metadata, listing, open, reads, errors, shutdown
+PASS core: caller context isolation, lifecycle, missing callbacks, oversized replies
+PASS writable core: callback state, caller context, handles, bounds and missing operations
+PASS path gate: independent siblings, atomic rename and conflicting FIFO fairness
+PASS path gate: cancellation removes a queued writer and wakes compatible readers
+PASS path gate: hidden-name extension, alias fallback, resource bounds and empty teardown
+>>> qfuse-dev: Package size: 606.8 KB
+>>> qfuse-dev: Create qfuse-dev-0.9.0-r0.apk
+>>> qfuse: Package size: 66.5 KB
+>>> qfuse: Create qfuse-0.9.0-r0.apk
+--- aarch64
+QNX localhost 8.0.0 2026/06/05-16:21:14EDT QEMU_virt aarch64le QNX
+QNX clang version 22.1.8
+abuild 3.16.0_p5-r0
+qfuse: libfuse3 for QNX: Linux FUSE 3 filesystems as native resource managers
+qfuse: 66 KiB
+qfuse-dev: libfuse3 for QNX: Linux FUSE 3 filesystems as native resource managers (development files)
+qfuse-dev: 617 KiB
+qnx-gcc: Self-hosted QNX toolchain
+qnx-gcc: 28 MiB
+>>> qfuse: Installing for build: build-base bash python3 qnx-microkernel-dev qnx-libslog2-dev qnx-fs-core-dev
+PASS upstream hello: options, init, metadata, listing, open, reads, errors, shutdown
+PASS core: caller context isolation, lifecycle, missing callbacks, oversized replies
+PASS writable core: callback state, caller context, handles, bounds and missing operations
+PASS path gate: independent siblings, atomic rename and conflicting FIFO fairness
+PASS path gate: cancellation removes a queued writer and wakes compatible readers
+PASS path gate: hidden-name extension, alias fallback, resource bounds and empty teardown
+>>> qfuse-dev: Package size: 617.8 KB
+>>> qfuse-dev: Create qfuse-dev-0.9.0-r0.apk
+>>> qfuse: Package size: 66.1 KB
+>>> qfuse: Create qfuse-0.9.0-r0.apk
+
+check() wrote test-results/junit-core.xml: testsuite qfuse-core, tests="3" failures="0"
+(callback core with upstream hello.c, writable core, path gate).
+
+3. The user's path: apk add, then build and mount with only what the packages installed
+-------------------------------------------------------------------------------
+On each system: apk add qfuse qfuse-dev; pkg-config --cflags --libs fuse3 gives
+-I/usr/include/fuse3 -D_FILE_OFFSET_BITS=64 -lfuse3; libfuse 3.16.2's unmodified
+example/hello.c compiled with cc against it; qfuse-mount (installed in /usr/bin) started it.
+--- aarch64
+qfuse-0.9.0-r0 contains: usr/bin/qfuse-mount usr/bin/qfuse-unmount
+  usr/share/licenses/qfuse/QFuse-MIT usr/share/licenses/qfuse/libfuse-LGPL2.txt
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+read: Hello World!
+Stopped /tmp/m
+--- x86_64
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+read: Hello World!
+Stopped /tmp/m

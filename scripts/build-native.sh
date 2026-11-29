@@ -7,7 +7,9 @@
 #   build-native.sh build   ARCH BUILD_DIR
 #   build-native.sh install ARCH BUILD_DIR DESTDIR [PREFIX]
 #
-# ARCH is aarch64le or x86_64. Files are installed under DESTDIR/PREFIX
+# ARCH is aarch64le or x86_64. With QFUSE_NATIVE=1 the build runs on QNX itself
+# (the QNX self-hosted distribution) with \$CC (default cc) and \$AR (default ar)
+# instead of the SDK's qcc; this is what an APKBUILD uses. Files are installed under DESTDIR/PREFIX
 # (PREFIX defaults to /usr/local): lib/libfuse3.a, bin/qfuse-mount,
 # bin/qfuse-unmount, the FUSE and QFuse headers, pkg-config files and the
 # licences. The pkg-config files name PREFIX, the path on the target; set
@@ -22,7 +24,14 @@ case $arch in
     x86_64) tools=ntox86_64 ;;
     *) echo "build-native.sh: ARCH must be aarch64le or x86_64" >&2; exit 2 ;;
 esac
-command -v qcc > /dev/null || { echo "build-native.sh: source qnxsdp-env.sh first" >&2; exit 2; }
+if [[ ${QFUSE_NATIVE:-0} == 1 ]]; then
+    read -r -a compiler <<< "${CC:-cc}"
+    archiver=${AR:-ar}
+else
+    command -v qcc > /dev/null || { echo "build-native.sh: source qnxsdp-env.sh first (or set QFUSE_NATIVE=1 on QNX)" >&2; exit 2; }
+    compiler=(qcc -Vgcc_nto"$arch")
+    archiver=$tools-ar
+fi
 build=$(mkdir -p "$build" && cd "$build" && pwd)
 generated=$build/generated
 upstream=$root/.cache/libfuse
@@ -31,14 +40,14 @@ case $action in
 build)
     python3 "$root/scripts/fetch-upstream.py"
     python3 "$root/scripts/prepare-upstream.py" "$generated"
-    cc=(qcc -Vgcc_nto"$arch" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra)
+    cc=("${compiler[@]}" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra)
     includes=(-I"$root/include" -I"$upstream/include" -I"$generated")
     "${cc[@]}" -Werror "${includes[@]}" -c "$root/src/core.c" -o "$build/core.o"
     "${cc[@]}" -Werror "${includes[@]}" -c "$root/src/qnx_backend.c" -o "$build/qnx_backend.o"
     "${cc[@]}" "${includes[@]}" -c "$generated/fuse_opt.c" -o "$build/fuse_opt.o"
     "${cc[@]}" "${includes[@]}" -c "$upstream/lib/fuse_log.c" -o "$build/fuse_log.o"
     rm -f "$build/libfuse3.a"
-    "$tools-ar" rcs "$build/libfuse3.a" "$build/core.o" "$build/qnx_backend.o" \
+    "$archiver" rcs "$build/libfuse3.a" "$build/core.o" "$build/qnx_backend.o" \
         "$build/fuse_opt.o" "$build/fuse_log.o"
     "${cc[@]}" -Werror -I"$root/include" "$root/src/mount.c" -o "$build/qfuse-mount"
     "${cc[@]}" -Werror -I"$root/include" "$root/src/unmount.c" -o "$build/qfuse-unmount"

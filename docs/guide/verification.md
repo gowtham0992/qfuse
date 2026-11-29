@@ -530,6 +530,27 @@ added lines, previously 11. Upstream's `contain_symlinks` rejects every
 absolute symlink target, including harmless ones on a trusted server.
 `-o no_contain_symlinks` turns it off for a server you control.
 
+## Packaged and built on QNX itself
+
+QNX publishes open-source software for its self-hosted systems as `apk` packages,
+built from recipes in [qnx-ports/aports](https://github.com/qnx-ports/aports). Its
+rules ask for a native build on both architectures and a `check()` that writes JUnit
+XML. [`integration/aports/qfuse/APKBUILD`](../../integration/aports/qfuse/APKBUILD)
+meets them, and was run on two QNX 8.0 self-hosted build systems, x86_64 and
+aarch64, made with QNX's own `mkdistro`. On each system:
+
+- `abuild -r` built `qfuse` and `qfuse-dev` with QNX's clang;
+- its `check()` ran the callback core, writable core and path gate tests and wrote
+  JUnit XML;
+- `apk add qfuse qfuse-dev` installed them;
+- libfuse's unmodified `hello.c` then compiled with `pkg-config fuse3` alone and
+  mounted with the installed `qfuse-mount`, serving `Hello World!`.
+
+Before this, `build-native.sh` required the SDK's `qcc` and `test-host.py` required
+sanitizers, so neither ran on QNX itself
+([aports-qfuse.txt](../proof/aports-qfuse.txt)). The recipe is not submitted yet.
+The build systems run in QEMU under emulation, not on hardware.
+
 ## Real-time foundation
 
 `test-realtime` confines itself, a filesystem and four priority-10 clients to

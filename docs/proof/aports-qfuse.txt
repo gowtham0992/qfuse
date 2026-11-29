@@ -93,3 +93,21 @@ Stopped /tmp/m
 Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
 read: Hello World!
 Stopped /tmp/m
+
+4. sshfs/APKBUILD on the same systems
+-------------------------------------------------------------------------------
+Upstream SSHFS 3.7.7 release tarball, Alpine's recipe, -lsocket, and
+install-helper-portable-ln.patch (SSHFS's install script used GNU ln --relative, which
+BusyBox's ln lacks: "FAILED: install script ... install_helper.sh bin bin failed with exit
+code 1" before the patch). abuild -r installed qfuse-dev, glib-dev and meson, built it, ran
+upstream's unit suite and packaged it:
+--- aarch64 and x86_64 (same lines on each)
+1/1 unit - sshfs:cache OK
+Ok:                1
+Fail:              0
+'/.../pkg/sshfs/usr/bin/mount.sshfs' -> 'sshfs'
+>>> sshfs: Create sshfs-3.7.7-r0.apk
+Then apk add sshfs and a mount of a folder served by the system's own sshd, with SSHFS's
+default options: listings, a read and a write through the mount, and a clean stop, on both.
+That run first exposed a QFuse bug (SSHFS's directory cache crashed in releasedir on any
+listing); see fi-scope.txt for it and its fix. The runs above are with the fixed library.

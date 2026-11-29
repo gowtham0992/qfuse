@@ -51,10 +51,12 @@ static void start_server(void)
     if (!server_pid) {
         const char *binary = getenv("QFUSE_SSHFS_BINARY");
         const char *config = getenv("QFUSE_SSHFS_CONFIG");
+        /* QFUSE_SSHFS_OPTIONS=ro runs SSHFS with its own defaults, directory cache included. */
+        const char *options = getenv("QFUSE_SSHFS_OPTIONS");
         setenv("LD_LIBRARY_PATH", "/data/qfuse/lib", 1);
         execl(binary ? binary : "/data/qfuse/qfuse-sshfs", "sshfs", "qfuse-source:/data", mountpoint,
               "-f", "-s", "-F", config ? config : "/data/qfuse/remote_ssh_config",
-              "-o", "ro,dir_cache=no,no_readahead,sync_readdir", NULL);
+              "-o", options ? options : "ro,dir_cache=no,no_readahead,sync_readdir", NULL);
         _exit(127);
     }
 }

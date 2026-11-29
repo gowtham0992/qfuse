@@ -223,6 +223,22 @@ static void attr_cache_free(struct qf_session *s)
         return result;                                                                             \
     } while (0)
 
+/*
+ * As in libfuse, only open, create and opendir set the handle that later
+ * callbacks see. libfuse gives readdir and releasedir a fresh fuse_file_info
+ * filled from the handle opendir returned, and the file callbacks the
+ * kernel's per-request copy, so anything another callback writes into fi is
+ * dropped. SSHFS's directory cache depends on that. Every other callback
+ * therefore gets a private copy.
+ */
+static struct fuse_file_info *fi_copy(struct fuse_file_info *copy, const struct fuse_file_info *fi)
+{
+    if (!fi)
+        return NULL;
+    *copy = *fi;
+    return copy;
+}
+
 int qf_getattr(struct qf_request *r, const char *path, struct stat *st, struct fuse_file_info *fi)
 {
     int error = validate(r, path);
@@ -255,7 +271,8 @@ int qf_getattr(struct qf_request *r, const char *path, struct stat *st, struct f
     }
     memset(st, 0, sizeof(*st));
     int result;
-    INVOKE(r, r->session->ops.getattr(path, st, fi), result);
+    struct fuse_file_info call;
+    INVOKE(r, r->session->ops.getattr(path, st, fi_copy(&call, fi)), result);
     if (c && !result && atomic_load(&c->generation) == generation) {
         char *copy = strdup(path);
         if (copy) {
@@ -299,7 +316,8 @@ int qf_read(struct qf_request *r, const char *path, char *buf, size_t size, off_
     if (size == 0)
         return 0;
     int result;
-    INVOKE(r, r->session->ops.read(path, buf, size, offset, fi), result);
+    struct fuse_file_info call;
+    INVOKE(r, r->session->ops.read(path, buf, size, offset, fi_copy(&call, fi)), result);
     /* A callback that over-reports must not cause an oversized reply. */
     return result > 0 && (size_t)result > size ? -EIO : result;
 }
@@ -314,7 +332,8 @@ int qf_readdir(struct qf_request *r, const char *path, void *buf, fuse_fill_dir_
         return -EINVAL;
     if (!r->session->ops.readdir)
         return -ENOSYS;
-    CALL(r, r->session->ops.readdir(path, buf, filler, offset, fi, flags));
+    struct fuse_file_info call;
+    CALL(r, r->session->ops.readdir(path, buf, filler, offset, fi_copy(&call, fi), flags));
 }
 
 int qf_release(struct qf_request *r, const char *path, struct fuse_file_info *fi)
@@ -326,10 +345,11 @@ int qf_release(struct qf_request *r, const char *path, struct fuse_file_info *fi
         return -EINVAL;
     if (!r->session->ops.release)
         return 0;
+    struct fuse_file_info call;
     /* Closing a handle that could not write changes no attribute. */
     if ((fi->flags & O_ACCMODE) == O_RDONLY)
-        CALL(r, r->session->ops.release(path, fi));
-    CALL_CHANGING(r, r->session->ops.release(path, fi));
+        CALL(r, r->session->ops.release(path, fi_copy(&call, fi)));
+    CALL_CHANGING(r, r->session->ops.release(path, fi_copy(&call, fi)));
 }
 
 int qf_opendir(struct qf_request *r, const char *path, struct fuse_file_info *fi)
@@ -353,7 +373,8 @@ int qf_releasedir(struct qf_request *r, const char *path, struct fuse_file_info 
         return -EINVAL;
     if (!r->session->ops.releasedir)
         return 0;
-    CALL(r, r->session->ops.releasedir(path, fi));
+    struct fuse_file_info call;
+    CALL(r, r->session->ops.releasedir(path, fi_copy(&call, fi)));
 }
 
 int qf_create(struct qf_request *r, const char *p, mode_t mode, struct fuse_file_info *fi)
@@ -398,7 +419,8 @@ int qf_write(struct qf_request *r, const char *p, const char *buf, size_t size, 
         return 0;
     int n;
     attr_changed(r->session);
-    INVOKE(r, r->session->ops.write(p, buf, size, off, fi), n);
+    struct fuse_file_info call;
+    INVOKE(r, r->session->ops.write(p, buf, size, off, fi_copy(&call, fi)), n);
     attr_changed(r->session);
     return n > 0 && (size_t)n > size ? -EIO : n;
 }
@@ -413,7 +435,8 @@ int qf_truncate(struct qf_request *r, const char *p, off_t size, struct fuse_fil
     VALIDATE_OP(truncate);
     if (size < 0)
         return -EINVAL;
-    CALL_CHANGING(r, r->session->ops.truncate(p, size, fi));
+    struct fuse_file_info call;
+    CALL_CHANGING(r, r->session->ops.truncate(p, size, fi_copy(&call, fi)));
 }
 int qf_mkdir(struct qf_request *r, const char *p, mode_t mode)
 {
@@ -460,12 +483,14 @@ int qf_readlink(struct qf_request *r, const char *p, char *buf, size_t size)
 int qf_chmod(struct qf_request *r, const char *p, mode_t mode, struct fuse_file_info *fi)
 {
     VALIDATE_OP(chmod);
-    CALL_CHANGING(r, r->session->ops.chmod(p, mode, fi));
+    struct fuse_file_info call;
+    CALL_CHANGING(r, r->session->ops.chmod(p, mode, fi_copy(&call, fi)));
 }
 int qf_chown(struct qf_request *r, const char *p, uid_t uid, gid_t gid, struct fuse_file_info *fi)
 {
     VALIDATE_OP(chown);
-    CALL_CHANGING(r, r->session->ops.chown(p, uid, gid, fi));
+    struct fuse_file_info call;
+    CALL_CHANGING(r, r->session->ops.chown(p, uid, gid, fi_copy(&call, fi)));
 }
 int qf_utimens(struct qf_request *r, const char *p, const struct timespec ts[2],
                struct fuse_file_info *fi)
@@ -473,7 +498,8 @@ int qf_utimens(struct qf_request *r, const char *p, const struct timespec ts[2],
     VALIDATE_OP(utimens);
     if (!ts)
         return -EINVAL;
-    CALL_CHANGING(r, r->session->ops.utimens(p, ts, fi));
+    struct fuse_file_info call;
+    CALL_CHANGING(r, r->session->ops.utimens(p, ts, fi_copy(&call, fi)));
 }
 int qf_statfs(struct qf_request *r, const char *p, struct statvfs *st)
 {
@@ -488,7 +514,8 @@ int qf_fsync(struct qf_request *r, const char *p, int data, struct fuse_file_inf
     VALIDATE_OP(fsync);
     if (!fi)
         return -EINVAL;
-    CALL_CHANGING(r, r->session->ops.fsync(p, data, fi));
+    struct fuse_file_info call;
+    CALL_CHANGING(r, r->session->ops.fsync(p, data, fi_copy(&call, fi)));
 }
 int qf_flush(struct qf_request *r, const char *p, struct fuse_file_info *fi)
 {
@@ -499,8 +526,9 @@ int qf_flush(struct qf_request *r, const char *p, struct fuse_file_info *fi)
         return -EINVAL;
     if (!r->session->ops.flush)
         return 0;
+    struct fuse_file_info call;
     /* Closing a handle that could not write changes no attribute. */
     if ((fi->flags & O_ACCMODE) == O_RDONLY)
-        CALL(r, r->session->ops.flush(p, fi));
-    CALL_CHANGING(r, r->session->ops.flush(p, fi));
+        CALL(r, r->session->ops.flush(p, fi_copy(&call, fi)));
+    CALL_CHANGING(r, r->session->ops.flush(p, fi_copy(&call, fi)));
 }

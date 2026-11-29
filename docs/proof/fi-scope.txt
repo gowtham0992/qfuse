@@ -1,0 +1,102 @@
+Only open, create and opendir set the file handle (src/core.c, tests/test_fi_scope.c)
+Author-run, 2026-11-29 UTC.
+
+Found while packaging SSHFS 3.7.7 for QNX's apk repository: on a QNX 8.0 self-hosted system,
+any directory listing on a plain `sshfs` mount killed SSHFS with SIGSEGV. gdb on a debug build:
+  sshfs_releasedir (path="/") at sshfs.c:2568   if (handle->has_handle) {
+  cache_releasedir (path="/") at cache.c:344
+  qf_releasedir at src/core.c:356
+SSHFS's directory cache (on unless -o dir_cache=no) wraps each directory handle; its readdir
+replaces fi->fh with the inner SSHFS handle and its releasedir expects its wrapper back. libfuse
+gives readdir and releasedir a fresh fuse_file_info filled from the handle opendir returned, and
+the file callbacks the kernel's per-request copy, so the replacement is dropped there. QFuse
+passed one stored fuse_file_info to every call and kept it. qfuse-mount sshfs and every SSHFS
+test in this repository passed -o dir_cache=no, which is why nothing caught it.
+
+1. tests/test_fi_scope.c, Linux host build with ASan/UBSan (scripts/test-host.py)
+-------------------------------------------------------------------------------
+--- previous src/core.c
+readdir saw fh 0xbad, expected 0x64
+releasedir saw fh 0xbad, expected 0x64
+read saw fh 0xbad, expected 0xc8
+write saw fh 0xbad, expected 0xc8
+truncate saw fh 0xbad, expected 0xc8
+chmod saw fh 0xbad, expected 0xc8
+chown saw fh 0xbad, expected 0xc8
+utimens saw fh 0xbad, expected 0xc8
+fsync saw fh 0xbad, expected 0xc8
+flush saw fh 0xbad, expected 0xc8
+release saw fh 0xbad, expected 0xc8
+FAIL handle scope: 11 callback(s) saw a handle another callback had overwritten, first readdir
+handle scope failed with status 1
+--- fixed src/core.c
+PASS handle scope: only open, create and opendir set the handle; readdir, release and the other callbacks get a copy, as in libfuse
+
+2. The lab guests (QNX 8.0, aarch64le and x86_64, SDK-built binaries)
+-------------------------------------------------------------------------------
+test-sshfs with QFUSE_SSHFS_OPTIONS=ro, which leaves SSHFS's own defaults (directory cache on),
+against a real OpenSSH SFTP server.
+--- aarch64le, SSHFS built against the previous src/core.c
+FAIL SSHFS line 134: stat("/data/qfuse-sshfs-mount/missing", &st) == -1 && errno == ENOENT (errno=3: No such process)
+SSHFS abnormal exit status=139
+FAIL SSHFS line 40: WIFEXITED(status) && WEXITSTATUS(status) == 0 (errno=3: No such process)
+exit status 1
+--- x86_64, SSHFS built against the previous src/core.c
+FAIL SSHFS line 134: stat("/data/qfuse-sshfs-mount/missing", &st) == -1 && errno == ENOENT (errno=3: No such process)
+SSHFS abnormal exit status=139
+FAIL SSHFS line 40: WIFEXITED(status) && WEXITSTATUS(status) == 0 (errno=3: No such process)
+exit status 1
+--- aarch64le, fixed: run-conformance.sh --readonly-sshfs (now includes the default-options run)
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS negative connection: authentication failure exits and detaches the staged mount
+--- aarch64le, fixed: run-conformance.sh --writable-sshfs
+PASS SSHFS concurrent namespace: 8 clients create/write/rename/read/unlink independent files
+PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod, timestamps, rename, symlink, statfs and persisted remount
+--- x86_64, fixed: run-conformance.sh --readonly-sshfs (now includes the default-options run)
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: 200037 remote binary bytes match a separately transferred native reference; 64 KiB pread and EOF
+PASS SSHFS: real authenticated remote greeting, directory, empty file, missing path and read-only errors
+PASS SSHFS: graceful shutdown, detached path and authenticated remount
+PASS SSHFS negative connection: authentication failure exits and detaches the staged mount
+--- x86_64, fixed: run-conformance.sh --writable-sshfs
+PASS SSHFS concurrent namespace: 8 clients create/write/rename/read/unlink independent files
+PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod, timestamps, rename, symlink, statfs and persisted remount
+
+3. The packages on QNX's self-hosted systems (see aports-qfuse.txt), fixed library
+-------------------------------------------------------------------------------
+apk add qfuse sshfs; qfuse-mount start /tmp/sm -- /usr/bin/sshfs root@127.0.0.1:/tmp/share /tmp/sm
+-f (no dir_cache option); ls -l, ls of a subdirectory, a read, a write and a stop:
+--- aarch64, two runs
+after ls -l alive; after more listings alive; read: deep; stop exit 0 (both runs)
+--- x86_64
+read: deep; server has: w; /tmp/sm: ready; Stopped /tmp/sm; stop exit 0
+
+4. Full native regression on the fixed library (build/spike/regress-only.sh)
+-------------------------------------------------------------------------------
+## aarch64le: PASS 229 FAIL 0 EXITS 0
+## x86_64: PASS 229 FAIL 0 EXITS 0

@@ -396,6 +396,21 @@ pass now on both architectures:
 - **direct_io with size 0** already worked and still does: a file that reports
   size 0 and sets `direct_io` is read to the end of its content.
 
+- **Only `open`, `create` and `opendir` set the handle.** In libfuse,
+  `readdir` and `releasedir` get a fresh `fuse_file_info` filled from the
+  handle `opendir` returned, and the file callbacks get the kernel's
+  per-request copy, so whatever another callback writes into `fi` is
+  dropped. QFuse kept every change. SSHFS 3.7.7's directory cache, on by
+  default, swaps `fi->fh` inside `readdir`, so on QFuse any directory listing
+  on a plain `sshfs` mount crashed SSHFS in `releasedir`. It was found while
+  packaging SSHFS for QNX's `apk` repository. `qfuse-mount sshfs` and every
+  SSHFS test here turned that cache off, which is why nothing caught it.
+  `tests/test_fi_scope.c` now checks every callback that takes a handle, and
+  the read-only SSHFS suite runs once more with SSHFS's own defaults. Before
+  the fix, 11 callbacks saw an overwritten handle and SSHFS died with
+  `SIGSEGV` on both guests; after it, all pass
+  ([fi-scope.txt](../proof/fi-scope.txt)).
+
 `test-lifecycle` gained one more: after a program has been run from the mount
 and has exited, an ordinary unmount used to fail with a general "busy". It now
 fails with `ETXTBSY` while the system's memory manager still holds the image,

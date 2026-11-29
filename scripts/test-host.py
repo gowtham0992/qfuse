@@ -90,6 +90,11 @@ if not args.qnx:
     run_test('writable core', [str(mutation)])
     print('PASS writable core: callback state, caller context, handles, bounds and missing operations')
 
+scope = BUILD / 'test-fi-scope'
+subprocess.run(cc + flags + ['-Wall', '-Wextra', '-Werror', str(ROOT/'tests/test_fi_scope.c'), str(BUILD/'core.o'), '-o', str(scope)], check=True)
+if not args.qnx:
+    run_test('handle scope', [str(scope)])
+
 namespace = BUILD / 'test-path-gate'
 subprocess.run(cc + flags + ['-Wall', '-Wextra', '-Werror', str(ROOT/'tests/test_path_gate.c'), '-pthread', '-o', str(namespace)], check=True)
 if not args.qnx:

@@ -47,6 +47,7 @@ case "$mode" in
  --report) bash scripts/target-exec.sh '/data/qfuse/test-operation-report';;
  --readonly-sshfs)
   bash scripts/target-exec.sh '/data/qfuse/test-sshfs && QFUSE_TEST_HIGH_PRIORITY=1 /data/qfuse/test-sshfs'
+  bash scripts/target-exec.sh 'QFUSE_SSHFS_OPTIONS=ro /data/qfuse/test-sshfs'
   bash scripts/target-exec.sh 'QFUSE_SSHFS_CONFIG=/data/qfuse/remote_bad_ssh_config /data/qfuse/test-sshfs --expect-connect-failure'
   ;;
  --writable-sshfs) bash scripts/target-exec.sh '/data/qfuse/test-sshfs-write';;

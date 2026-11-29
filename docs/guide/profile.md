@@ -185,7 +185,9 @@ configuration semantics are not generally emulated. Unknown mount options are
 rejected. Supported compatibility options include `use_ino` (honor nonzero
 callback inode numbers), `allow_other` (native permissions already govern
 access), and `attr_timeout` and `entry_timeout`. Both default to zero: every
-stat, open and path lookup asks the filesystem. A positive value, at most 3600
+stat, open and path lookup asks the filesystem. They are mount options only:
+values a filesystem writes into `fuse_config` in its `init` callback are not
+used, so caching is on only when whoever mounts asks for it. A positive value, at most 3600
 seconds, turns on QFuse's attribute cache for the shorter of the two; one left
 out follows the other. Any operation through the mount that can change an
 attribute (create, write, truncate, rename, unlink, mkdir, rmdir, chmod, chown,

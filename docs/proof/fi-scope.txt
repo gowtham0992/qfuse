@@ -100,3 +100,15 @@ read: deep; server has: w; /tmp/sm: ready; Stopped /tmp/sm; stop exit 0
 -------------------------------------------------------------------------------
 ## aarch64le: PASS 229 FAIL 0 EXITS 0
 ## x86_64: PASS 229 FAIL 0 EXITS 0
+
+5. File-info details (round-three review): flush flag, noflush, creation flags
+-------------------------------------------------------------------------------
+tests/test_fi_scope.c, host build (make check). libfuse sets fi->flush for
+flush, skips flush when open set noflush, and strips O_CREAT, O_EXCL,
+O_NOCTTY and O_TRUNC once create has opened the file.
+
+## before the fix
+FAIL file-info details: flush saw fi->flush unset 2 time(s); a noflush handle was flushed; callbacks after create saw O_CREAT or O_EXCL 2 time(s)
+
+## after the fix
+PASS file-info details: flush saw fi->flush unset 0 time(s); a noflush handle was not flushed; callbacks after create saw O_CREAT or O_EXCL 0 time(s)

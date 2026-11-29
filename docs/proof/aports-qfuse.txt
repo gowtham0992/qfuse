@@ -155,3 +155,80 @@ Fail:              0
 OK: 680 MiB in 150 packages
 Then, on each: an SSHFS mount with SSHFS's default options through the installed packages:
 ls -l ok; read: tagged; /tmp/sm: ready; Stopped /tmp/sm
+
+6. Round-three recipe fixes, built on both self-hosted systems (2026-11-29)
+---------------------------------------------------------------------------
+Recipes as committed, with pkgver 0.9.1 and the source pointed at a tarball
+of the public export of the fixing commit (v0.9.1 is not tagged yet).
+Changes: arch "x86_64 aarch64"; qfuse-dev depends on qfuse=$pkgver-r$pkgrel;
+sshfs depends on openssh and qfuse; sshfs licence GPL-2.0-or-later AND MIT AND
+LGPL-2.1-only with QFuse's and libfuse's notices installed (abuild moves
+/usr/share/licenses into sshfs-doc, as it does for every package); the
+install helper resolves physical directories as GNU ln --relative does;
+build-native.sh honours the distribution's CFLAGS and LDFLAGS.
+
+== x86_64: x86pc
+qfuse abuild exit 0
+PASS upstream hello: options, init, metadata, listing, open, reads, errors, shutdown
+PASS core: caller context isolation, lifecycle, missing callbacks, oversized replies
+PASS writable core: callback state, caller context, handles, bounds and missing operations
+PASS file-info details: flush saw fi->flush unset 0 time(s); a noflush handle was not flushed; callbacks after create saw O_CREAT or O_EXCL 0 time(s)
+PASS handle scope: only open, create and opendir set the handle; readdir, release and the other callbacks get a copy, as in libfuse
+PASS path gate: independent siblings, atomic rename and conflicting FIFO fairness
+PASS path gate: cancellation removes a queued writer and wakes compatible readers
+PASS path gate: hidden-name extension, alias fallback, resource bounds and empty teardown
+>>> qfuse-dev: Create qfuse-dev-0.9.1-r0.apk
+>>> WARNING: qfuse: so dependency missing: qnx-microkernel
+>>> qfuse: Create qfuse-0.9.1-r0.apk
+sshfs abuild exit 0
+Ok:                1   
+Fail:              0   
+>>> sshfs-doc: Create sshfs-doc-3.7.7-r0.apk
+>>> WARNING: sshfs: so dependency missing: glib
+>>> WARNING: sshfs: so dependency missing: qnx-io-sock
+>>> WARNING: sshfs: so dependency missing: qnx-microkernel
+>>> sshfs: Create sshfs-3.7.7-r0.apk
+OK: 679 MiB in 150 packages
+qfuse-dev-0.9.1-r0 depends on:
+qfuse=0.9.1-r0
+pkgconfig
+sshfs-3.7.7-r0 depends on:
+openssh
+qfuse
+missing host
+see `sshfs -h' for usage
+== aarch64: QEMU_virt
+qfuse abuild exit 0
+PASS upstream hello: options, init, metadata, listing, open, reads, errors, shutdown
+PASS core: caller context isolation, lifecycle, missing callbacks, oversized replies
+PASS writable core: callback state, caller context, handles, bounds and missing operations
+PASS file-info details: flush saw fi->flush unset 0 time(s); a noflush handle was not flushed; callbacks after create saw O_CREAT or O_EXCL 0 time(s)
+PASS handle scope: only open, create and opendir set the handle; readdir, release and the other callbacks get a copy, as in libfuse
+PASS path gate: independent siblings, atomic rename and conflicting FIFO fairness
+PASS path gate: cancellation removes a queued writer and wakes compatible readers
+PASS path gate: hidden-name extension, alias fallback, resource bounds and empty teardown
+>>> qfuse-dev: Create qfuse-dev-0.9.1-r0.apk
+>>> WARNING: qfuse: so dependency missing: qnx-microkernel
+>>> qfuse: Create qfuse-0.9.1-r0.apk
+sshfs abuild exit 0
+Ok:                1   
+Fail:              0   
+>>> sshfs-doc: Create sshfs-doc-3.7.7-r0.apk
+>>> WARNING: sshfs: so dependency missing: glib
+>>> WARNING: sshfs: so dependency missing: qnx-io-sock
+>>> WARNING: sshfs: so dependency missing: qnx-microkernel
+>>> sshfs: Create sshfs-3.7.7-r0.apk
+OK: 678 MiB in 147 packages
+qfuse-dev-0.9.1-r0 depends on:
+qfuse=0.9.1-r0
+pkgconfig
+sshfs-3.7.7-r0 depends on:
+openssh
+qfuse
+missing host
+see `sshfs -h' for usage
+
+sshfs-doc-3.7.7-r0.apk, licence files:
+usr/share/licenses/sshfs/COPYING
+usr/share/licenses/sshfs/QFuse-MIT
+usr/share/licenses/sshfs/libfuse-LGPL2.txt

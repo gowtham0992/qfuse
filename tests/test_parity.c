@@ -142,6 +142,17 @@ static void slash_on_a_link(void)
     mode_of("d");
     mode_of("ld");
 }
+/* readlink() into a buffer shorter than the target: POSIX returns at most
+ * the buffer size and writes nothing past it. */
+static void readlink_short_buffer(void)
+{
+    char text[8];
+    CHECK(!symlink("abcdefghij", P("long")));
+    memset(text, '#', sizeof(text));
+    long n = readlink(P("long"), text, 4);
+    got("readlink(long, 4 bytes)", n);
+    say("returned %ld, buffer %.8s; ", n, text);
+}
 static void rmdir_dot(void)
 {
     CHECK(!mkdir(P("d"), 0755));
@@ -425,6 +436,7 @@ int main(void)
     run("a file named with a trailing / or /.", slash_on_a_file);
     run("a new name with a trailing / or /.", slash_on_a_new_name);
     run("a symlink named with a trailing /", slash_on_a_link);
+    run("readlink into a buffer shorter than the target", readlink_short_buffer);
     run("rmdir of dir/.", rmdir_dot);
     run("no sticky bit on a new file", sticky_on_a_new_file);
     run("a symlink belongs to the user who made it", link_owner);

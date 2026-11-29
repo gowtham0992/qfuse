@@ -410,6 +410,14 @@ pass now on both architectures:
   the fix, 11 callbacks saw an overwritten handle and SSHFS died with
   `SIGSEGV` on both guests; after it, all pass
   ([fi-scope.txt](../proof/fi-scope.txt)).
+- **The rest of `fuse_file_info`.** A review found three more details where
+  libfuse and QFuse differed: `flush` must see `fi->flush` set, a handle
+  whose `open` set `noflush` must not be flushed, and callbacks after `create`
+  must not see `O_CREAT`, `O_EXCL`, `O_NOCTTY` or `O_TRUNC` (Linux strips them
+  once the file is open). The same test now checks all three, through
+  `create` and through `mknod` followed by `open`. Before the fix: flush saw
+  the flag unset twice, a `noflush` handle was flushed, and two callbacks saw
+  creation flags; after it, none ([fi-scope.txt](../proof/fi-scope.txt)).
 
 `test-lifecycle` gained one more: after a program has been run from the mount
 and has exited, an ordinary unmount used to fail with a general "busy". It now
@@ -525,10 +533,15 @@ The share holds three symlinks:
 - one absolute and one `../`-relative, both pointing at a file the test writes
   on the QNX guest.
 
-The test then starts SSHFS with the crafted source.
+Since a review on 29 November it also holds a symlinked directory that
+points out of the share, and a two-hop chain whose second link escapes, and
+every version runs twice, with SSHFS's defaults and with `dir_cache=no`. A run
+in which SSHFS cannot start fails rather than passes. The test then starts
+SSHFS with the crafted source.
 
-**With 3.7.3, on both guests:**
-- both escaping symlinks read the QNX machine's own file;
+**With 3.7.3, on both guests and in both cache modes:**
+- all four escapes read the QNX machine's own file (5 failures with the
+  crafted source);
 - the crafted source ran its command.
 
 **With 3.7.7:**
@@ -677,9 +690,19 @@ thread busy above that on every CPU starved it, which is exactly when a
 deadline matters. It now runs at the priority of the most important client it
 is watching: the worker that receives a request raises it, since a starved
 thread cannot raise itself, and the monitor lowers itself when no such client
-is waiting. It stays under `--max-priority` when one is set. On the previous
+is waiting. On the previous
 build verdict 7 fails on both guests ("still waiting after 500 ms"); the same
 monitor also handles clients whose own timeouts expire. [The runs](../proof/deadline-under-load.txt).
+
+8. With `--max-priority 20` and `--deadline 30:400`, and priority-25 threads
+   busy on every CPU, a priority-40 `read()` gets `ETIMEDOUT` after 403 ms
+   (ARM) and 412 ms (x86). A review pointed out that the monitor used to stay
+   under the ceiling, so load between the ceiling and the client starved it;
+   on the previous build this verdict fails on both guests. The monitor now
+   follows the client above the ceiling: it does no filesystem work, it only
+   answers. What a ceiling still cannot cover is a request no worker has
+   received yet, since workers run at the ceiling
+   ([deadline-ceiling.txt](../proof/deadline-ceiling.txt)).
 
 ## System log
 

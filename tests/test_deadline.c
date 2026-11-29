@@ -192,11 +192,16 @@ static pid_t hog(int priority, int64_t ms)
         pthread_join(threads[n], NULL);
     _exit(0);
 }
+static const char *server_ceiling;
 static void start_server(const char *deadline)
 {
     server = fork();
     CHECK(server >= 0);
     if (!server) {
+        if (server_ceiling)
+            setenv("QFUSE_MAX_PRIORITY", server_ceiling, 1);
+        else
+            unsetenv("QFUSE_MAX_PRIORITY");
         if (deadline)
             setenv("QFUSE_DEADLINE", deadline, 1);
         else
@@ -316,6 +321,30 @@ int main(void)
     end_server();
     wait_gone();
 
+    /* A deadline with a priority ceiling. The filesystem's work is capped at
+     * 20, but the deadline is the client's: a priority-40 read() stuck in a
+     * callback must still get ETIMEDOUT while priority-25 threads keep every
+     * CPU busy, above the ceiling. The read is received before the load
+     * starts, so this is about the answer, not the receive. */
+    server_ceiling = "20";
+    start_server("30:400");
+    wait_mounted();
+    CHECK(!sched_setscheduler(0, SCHED_RR, &above));
+    probe(8, READ, 40, "stall-ceiling");
+    nap(100);
+    load = hog(25, 2 * STILL_WAITING_MS + 400);
+    nap(STILL_WAITING_MS + 400);
+    report("max-priority 20, deadline 30:400, priority-25 load", 8);
+    int64_t ceiling_ms = probes[8].elapsed_ms;
+    int ceiling_ok = probes[8].done && probes[8].result == -1 && probes[8].error == ETIMEDOUT &&
+                     ceiling_ms >= 400 && ceiling_ms <= 400 + LATEST_MS;
+    CHECK(waitpid(load, NULL, 0) == load);
+    CHECK(!sched_setscheduler(0, SCHED_RR, &back));
+    end_children();
+    end_server();
+    wait_gone();
+    server_ceiling = NULL;
+
     /* The same deadline through the launcher. */
     int started = launcher("start");
     launched = !started;
@@ -349,8 +378,11 @@ int main(void)
            through ? "PASS" : "FAIL");
     printf("%s so it does with priority-20 threads keeping every CPU busy\n",
            timed_out(7) ? "PASS" : "FAIL");
+    printf("%s with --max-priority 20 the deadline still holds while priority-25 threads keep every "
+           "CPU busy\n",
+           ceiling_ok ? "PASS" : "FAIL");
     alarm(0);
-    return control && timed_out(1) && timed_out(2) && timed_out(3) && timed_out(5) && timed_out(7) && low_waits &&
+    return control && timed_out(1) && timed_out(2) && timed_out(3) && timed_out(5) && timed_out(7) && ceiling_ok && low_waits &&
                    alive && through
                ? 0
                : 1;

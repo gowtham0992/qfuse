@@ -63,8 +63,13 @@ elif args.native:
 else:
     flags += ['-fsanitize=address,undefined']
 
+def strict(extra):
+    """Warnings stop the project's own builds; a distribution build on QNX
+    (--native) must not fail because a newer compiler warns about more."""
+    return [x for x in extra if x != '-Werror'] if args.native else list(extra)
+
 def compile_one(source, output, extra=()):
-    subprocess.run(cc + flags + list(extra) + ['-c', str(source), '-o', str(output)], check=True)
+    subprocess.run(cc + flags + strict(extra) + ['-c', str(source), '-o', str(output)], check=True)
 
 objects = []
 for name, source, extra in [
@@ -85,18 +90,18 @@ else:
     run_test('callback core with upstream hello.c', [str(binary)])
 
 mutation = BUILD / 'test-mutation-core'
-subprocess.run(cc + flags + ['-Wall', '-Wextra', '-Werror', str(ROOT/'tests/test_mutation_core.c'), str(BUILD/'core.o'), '-o', str(mutation)], check=True)
+subprocess.run(cc + flags + strict(['-Wall', '-Wextra', '-Werror']) + [ str(ROOT/'tests/test_mutation_core.c'), str(BUILD/'core.o'), '-o', str(mutation)], check=True)
 if not args.qnx:
     run_test('writable core', [str(mutation)])
     print('PASS writable core: callback state, caller context, handles, bounds and missing operations')
 
 scope = BUILD / 'test-fi-scope'
-subprocess.run(cc + flags + ['-Wall', '-Wextra', '-Werror', str(ROOT/'tests/test_fi_scope.c'), str(BUILD/'core.o'), '-o', str(scope)], check=True)
+subprocess.run(cc + flags + strict(['-Wall', '-Wextra', '-Werror']) + [ str(ROOT/'tests/test_fi_scope.c'), str(BUILD/'core.o'), '-o', str(scope)], check=True)
 if not args.qnx:
     run_test('handle scope', [str(scope)])
 
 namespace = BUILD / 'test-path-gate'
-subprocess.run(cc + flags + ['-Wall', '-Wextra', '-Werror', str(ROOT/'tests/test_path_gate.c'), '-pthread', '-o', str(namespace)], check=True)
+subprocess.run(cc + flags + strict(['-Wall', '-Wextra', '-Werror']) + [ str(ROOT/'tests/test_path_gate.c'), '-pthread', '-o', str(namespace)], check=True)
 if not args.qnx:
     run_test('path gate', [str(namespace)])
 

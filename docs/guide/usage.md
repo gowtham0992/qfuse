@@ -98,8 +98,17 @@ out should be closed and opened again. Without the launcher, set
 `QFUSE_DEADLINE=30:50`.
 
 The deadline is checked by a monitor thread that runs at the priority of the
-most important client it is watching (never above `--max-priority`), so a
-busy system below that priority does not delay it. The answer comes at the
+most important client it is watching, so a busy system below that priority
+does not delay it. It does so even above `--max-priority`: the monitor does
+no filesystem work, it only sends `ETIMEDOUT`, so a ceiling does not let
+threads between the ceiling and the client hold up the answer
+([measured](../proof/deadline-ceiling.txt)).
+
+The deadline starts when a worker receives the request. With a ceiling the
+workers run at the ceiling, so while threads above it keep every CPU busy, a
+request that no worker has received yet waits for them, and that wait is not
+covered. A client that must not wait at all under such load still needs its
+own `TimerTimeout()`. The answer comes at the
 deadline or a few milliseconds after it, not before. It is a bound on waiting
 for this mount, not a hard-real-time guarantee.
 

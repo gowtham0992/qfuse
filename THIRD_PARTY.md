@@ -7,6 +7,15 @@ verification of the upstream release signature.
 
 The upstream `LICENSE` states that files under `include/` and `lib/` are
 LGPL 2.1, while other files, including the hello example, are GPLv2.
+
+The library QFuse builds, `libfuse3.a`, includes the compiled `lib/fuse_opt.c`
+and `lib/fuse_log.c` (LGPL 2.1) next to QFuse's MIT code, and is installed with
+libfuse's LGPL headers. A program linked statically against it, as every
+filesystem here is, is covered by LGPL 2.1 section 6 when distributed: the
+recipient must be able to relink it against a modified library (by getting the
+program's object files or source) and must get the licence text and notice.
+The `apk` packages install `libfuse-LGPL2.txt` and QFuse's MIT notice for this
+reason.
 The fetch script obtains `LICENSE`, `LGPL2.txt`, and `GPL2.txt` alongside the
 sources in `.cache/libfuse/`. Source copyright notices remain intact.
 

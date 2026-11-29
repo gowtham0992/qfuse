@@ -8,6 +8,9 @@ add) rm -rf "$d"; mkdir -p "$d"; printf 'inside\n' > "$d/target.txt"
      ln -s target.txt "$d/ok"
      ln -s /data/qfuse/cve-local-secret "$d/leak-absolute"
      ln -s ../../../../../../../../data/qfuse/cve-local-secret "$d/leak-relative"
+     ln -s /data/qfuse "$d/dir-escape"
+     mkdir -p "$d/sub"; ln -s sub/hop2 "$d/hop1"
+     ln -s ../../../../../../../../data/qfuse/cve-local-secret "$d/sub/hop2"
      chmod -R a+rX "$d"; ls -l "$d";;
 remove) rm -rf "$d";;
 *) echo "usage: sshfs-symlink-fixture.sh add|remove" >&2; exit 2;;

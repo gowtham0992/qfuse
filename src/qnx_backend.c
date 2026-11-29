@@ -1667,6 +1667,10 @@ int fuse_daemonize(int foreground)
 {
     if (foreground)
         return 0;
+    /* The channel and the mount belong to this process, so it cannot fork
+     * into the background after mounting. Say what to do instead. */
+    fprintf(stderr, "QFuse: a filesystem cannot detach itself on QNX; pass -f to run it in the "
+                    "foreground, or start it with qfuse-mount start\n");
     errno = ENOTSUP;
     return -1;
 }

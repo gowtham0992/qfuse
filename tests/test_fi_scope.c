@@ -8,6 +8,12 @@
  * directory cache relies on that: its readdir replaces fi->fh with the inner
  * handle, and its releasedir expects its own wrapper back. Each callback below
  * checks the handle it was given, then overwrites it.
+ *
+ * Three more details of what libfuse passes: flush gets fi->flush set; a
+ * handle that open marked noflush is never flushed; and once a file is
+ * created, later callbacks no longer see O_CREAT or O_EXCL, which the kernel
+ * clears when the open completes. Both ways of creating are checked: create,
+ * and mknod then open.
  */
 #include <qfuse/core.h>
 #include <sys/stat.h>
@@ -23,6 +29,7 @@
 
 static int wrong;
 static const char *first_wrong;
+static int flushes, flush_unflagged, creation_flags_seen;
 
 static void expect(struct fuse_file_info *fi, uint64_t fh, const char *who)
 {
@@ -46,7 +53,15 @@ static int op_readdir(const char *p, void *buf, fuse_fill_dir_t fill, off_t off,
     return 0;
 }
 static int op_releasedir(const char *p, struct fuse_file_info *fi) { (void)p; expect(fi, DIR_FH, "releasedir"); return 0; }
-static int op_open(const char *p, struct fuse_file_info *fi) { (void)p; fi->fh = FILE_FH; return 0; }
+static int op_open(const char *p, struct fuse_file_info *fi)
+{
+    fi->fh = FILE_FH;
+    if (!strcmp(p, "/nf"))
+        fi->noflush = 1;
+    return 0;
+}
+static int op_create(const char *p, mode_t m, struct fuse_file_info *fi) { (void)p, (void)m; fi->fh = FILE_FH; return 0; }
+static int op_mknod(const char *p, mode_t m, dev_t d) { (void)p, (void)m, (void)d; return 0; }
 static int op_getattr(const char *p, struct stat *st, struct fuse_file_info *fi)
 {
     (void)p;
@@ -64,6 +79,8 @@ static int op_read(const char *p, char *b, size_t n, off_t o, struct fuse_file_i
 static int op_write(const char *p, const char *b, size_t n, off_t o, struct fuse_file_info *fi)
 {
     (void)p, (void)b, (void)o;
+    if (fi->flags & (O_CREAT | O_EXCL))
+        creation_flags_seen++;
     expect(fi, FILE_FH, "write");
     return (int)n;
 }
@@ -72,7 +89,15 @@ static int op_chmod(const char *p, mode_t m, struct fuse_file_info *fi) { (void)
 static int op_chown(const char *p, uid_t u, gid_t g, struct fuse_file_info *fi) { (void)p, (void)u, (void)g; if (fi) expect(fi, FILE_FH, "chown"); return 0; }
 static int op_utimens(const char *p, const struct timespec t[2], struct fuse_file_info *fi) { (void)p, (void)t; if (fi) expect(fi, FILE_FH, "utimens"); return 0; }
 static int op_fsync(const char *p, int d, struct fuse_file_info *fi) { (void)p, (void)d; expect(fi, FILE_FH, "fsync"); return 0; }
-static int op_flush(const char *p, struct fuse_file_info *fi) { (void)p; expect(fi, FILE_FH, "flush"); return 0; }
+static int op_flush(const char *p, struct fuse_file_info *fi)
+{
+    (void)p;
+    flushes++;
+    if (!fi->flush)
+        flush_unflagged++;
+    expect(fi, FILE_FH, "flush");
+    return 0;
+}
 static int op_release(const char *p, struct fuse_file_info *fi) { (void)p; expect(fi, FILE_FH, "release"); return 0; }
 static int fill(void *buf, const char *name, const struct stat *st, off_t off, enum fuse_fill_dir_flags f)
 {
@@ -117,8 +142,36 @@ int main(void)
     bad_return |= qf_fsync(&r, "/f", 0, &file) != 0;
     bad_return |= qf_flush(&r, "/f", &file) != 0;
     bad_return |= qf_release(&r, "/f", &file) != 0;
+    /* noflush from open: close does not flush. */
+    struct fuse_file_info quiet = {.flags = O_RDONLY};
+    int before = flushes;
+    bad_return |= qf_open(&r, "/nf", &quiet) != 0;
+    bad_return |= qf_flush(&r, "/nf", &quiet) != 0;
+    int noflush_flushed = flushes != before;
+    bad_return |= qf_release(&r, "/nf", &quiet) != 0;
     qf_session_stop(&s);
-    if (wrong || bad_return) {
+    /* Creation flags after create, then after mknod and open. */
+    for (int way = 0; way < 2; way++) {
+        struct fuse_operations c = ops;
+        if (way == 0)
+            c.create = op_create;
+        else
+            c.mknod = op_mknod;
+        if (qf_session_start(&s, &c, sizeof(c), NULL, who) || qf_request_init(&r, &s, who)) {
+            puts("FAIL handle scope: could not start a session");
+            return 1;
+        }
+        struct fuse_file_info made = {.flags = O_RDWR | O_CREAT | O_EXCL};
+        bad_return |= qf_create(&r, "/new", 0644, &made) != 0 || made.fh != FILE_FH;
+        bad_return |= qf_write(&r, "/new", "ab", 2, 0, &made) != 2;
+        bad_return |= qf_release(&r, "/new", &made) != 0;
+        qf_session_stop(&s);
+    }
+    int details = !flush_unflagged && !noflush_flushed && !creation_flags_seen;
+    printf("%s file-info details: flush saw fi->flush unset %d time(s); a noflush handle was %sflushed; "
+           "callbacks after create saw O_CREAT or O_EXCL %d time(s)\n", details ? "PASS" : "FAIL",
+           flush_unflagged, noflush_flushed ? "" : "not ", creation_flags_seen);
+    if (wrong || bad_return || !details) {
         printf("FAIL handle scope: %d callback(s) saw a handle another callback had overwritten, first %s%s\n",
                wrong, first_wrong ? first_wrong : "none", bad_return ? "; a call also failed" : "");
         return 1;

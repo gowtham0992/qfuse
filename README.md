@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/API-FUSE%203%20high--level-0f766e" alt="FUSE 3 high-level API">
   <img src="https://img.shields.io/badge/targets-x86__64%20%7C%20aarch64le-475569" alt="x86_64 and aarch64le">
   <a href="https://github.com/gowtham0992/qfuse/tags"><img src="https://img.shields.io/badge/release-v0.9.0-0f766e" alt="Release v0.9.0"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-475569" alt="MIT license"></a>
+  <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20%2B%20LGPL--2.1%20parts-475569" alt="MIT, with LGPL-2.1 libfuse parts in the built library"></a>
 </p>
 
 <p align="center">
@@ -47,7 +47,7 @@ Four filesystems are ported and tested:
 | Read and write exFAT volumes, as used by cameras, Windows and macOS | [exFAT driver 1.4.0](https://github.com/relan/exfat) | 7 lines, [merged upstream](https://github.com/relan/exfat/pull/218) |
 | Mount a laptop or server folder on the target over SSH | [SSHFS 3.7.7](https://github.com/libfuse/sshfs) | none; an optional 14 lines speed up listings |
 | Present a directory with different permissions | [bindfs 1.18.4](https://github.com/mpartel/bindfs) | 4 lines, [merged upstream](https://github.com/mpartel/bindfs/pull/187) |
-| Mount a bucket of Amazon S3, MinIO or another S3-compatible store | [s3fs-fuse 1.97](https://github.com/s3fs-fuse/s3fs-fuse) | none to its FUSE code; 15 added lines fix a shutdown abort. Tested against a synthetic S3 service and SeaweedFS 4.55, not Amazon S3 |
+| Mount a bucket of Amazon S3, MinIO or another S3-compatible store | [s3fs-fuse 1.97](https://github.com/s3fs-fuse/s3fs-fuse) | none to its FUSE code; 15 added lines fix a shutdown abort. Tested over plain HTTP against a synthetic S3 service and SeaweedFS 4.55, not Amazon S3 or TLS |
 
 <p align="center">
   <img src="docs/assets/demo-kill-exfat.png" alt="The exFAT driver is killed on QNX; it is checked and served again, and macOS accepts the volume" width="820"><br>
@@ -112,6 +112,7 @@ package repository ([qnx-ports/aports#839](https://github.com/qnx-ports/aports/p
 [#840](https://github.com/qnx-ports/aports/pull/840)). Once QNX publishes them:
 
 ```sh
+# once QNX publishes them; until then, abuild -r builds the same packages
 apk add qfuse sshfs        # qfuse-dev adds libfuse3.a, the headers and fuse3.pc
 ```
 
@@ -375,7 +376,14 @@ works.
 
 ## License
 
-QFuse's own code is [MIT](LICENSE). Upstream components keep their own
-licenses; see [THIRD_PARTY.md](THIRD_PARTY.md). This repository contains source
+QFuse's own code is [MIT](LICENSE). The library it builds, `libfuse3.a`,
+also contains two files of libfuse 3.16.2, its option parser and its logger,
+which are LGPL 2.1, and installs libfuse's LGPL headers, so the built library
+is `MIT AND LGPL-2.1-only`. A filesystem linked statically against it, which
+is the only way it is built today, takes on LGPL 2.1 section 6: whoever
+distributes it must let the recipient relink it against a changed library,
+for example by supplying its object files. For the GPL filesystems ported here
+that is met by their source. Upstream components keep their own licenses; see
+[THIRD_PARTY.md](THIRD_PARTY.md). This repository contains source
 and build instructions only: no SDK, licence files, target images, keys or
 credentials.

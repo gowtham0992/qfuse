@@ -384,8 +384,18 @@ int qf_create(struct qf_request *r, const char *p, mode_t mode, struct fuse_file
         return e;
     if (!fi)
         return -EINVAL;
-    if (r->session->ops.create)
-        CALL_CHANGING(r, r->session->ops.create(p, mode, fi));
+    /* Once the file is open the kernel clears the creation flags, so the
+     * callbacks that follow never see them; the stored handle must not
+     * either. */
+    const int creation = O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC;
+    if (r->session->ops.create) {
+        int created;
+        attr_changed(r->session);
+        INVOKE(r, r->session->ops.create(p, mode, fi), created);
+        attr_changed(r->session);
+        fi->flags &= ~creation;
+        return created;
+    }
     /* A filesystem without create is given mknod and then open, which is what
      * the Linux kernel falls back to. The open is of a file that now exists. */
     if (!r->session->ops.mknod)
@@ -396,11 +406,9 @@ int qf_create(struct qf_request *r, const char *p, mode_t mode, struct fuse_file
     attr_changed(r->session);
     if (made < 0 || !r->session->ops.open)
         return made;
-    int asked = fi->flags;
-    fi->flags &= ~(O_CREAT | O_EXCL | O_NOCTTY | O_TRUNC);
+    fi->flags &= ~creation;
     int opened;
     INVOKE(r, r->session->ops.open(p, fi), opened);
-    fi->flags = asked;
     return opened;
 }
 int qf_write(struct qf_request *r, const char *p, const char *buf, size_t size, off_t off,
@@ -524,11 +532,14 @@ int qf_flush(struct qf_request *r, const char *p, struct fuse_file_info *fi)
         return e;
     if (!fi)
         return -EINVAL;
-    if (!r->session->ops.flush)
+    /* An open that set noflush asked not to be flushed, as libfuse honours. */
+    if (!r->session->ops.flush || fi->noflush)
         return 0;
     struct fuse_file_info call;
+    fi_copy(&call, fi);
+    call.flush = 1;
     /* Closing a handle that could not write changes no attribute. */
     if ((fi->flags & O_ACCMODE) == O_RDONLY)
-        CALL(r, r->session->ops.flush(p, fi_copy(&call, fi)));
-    CALL_CHANGING(r, r->session->ops.flush(p, fi_copy(&call, fi)));
+        CALL(r, r->session->ops.flush(p, &call));
+    CALL_CHANGING(r, r->session->ops.flush(p, &call));
 }

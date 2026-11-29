@@ -9,7 +9,10 @@
 #
 # ARCH is aarch64le or x86_64. With QFUSE_NATIVE=1 the build runs on QNX itself
 # (the QNX self-hosted distribution) with \$CC (default cc) and \$AR (default ar)
-# instead of the SDK's qcc; this is what an APKBUILD uses. Files are installed under DESTDIR/PREFIX
+# instead of the SDK's qcc, honours \$CFLAGS, \$CPPFLAGS and \$LDFLAGS (default
+# -g -O1), and does not stop on warnings, so a newer compiler cannot break a
+# distribution rebuild; this is what an APKBUILD uses. QFUSE_WERROR=1 or 0
+# overrides that last choice either way. Files are installed under DESTDIR/PREFIX
 # (PREFIX defaults to /usr/local): lib/libfuse3.a, bin/qfuse-mount,
 # bin/qfuse-unmount, the FUSE and QFuse headers, pkg-config files and the
 # licences. The pkg-config files name PREFIX, the path on the target; set
@@ -40,17 +43,22 @@ case $action in
 build)
     python3 "$root/scripts/fetch-upstream.py"
     python3 "$root/scripts/prepare-upstream.py" "$generated"
-    cc=("${compiler[@]}" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra)
+    read -r -a cflags <<< "${CFLAGS:--g -O1}"
+    read -r -a cppflags <<< "${CPPFLAGS:-}"
+    read -r -a ldflags <<< "${LDFLAGS:-}"
+    werror=-Werror
+    [[ ${QFUSE_WERROR:-$([[ ${QFUSE_NATIVE:-0} == 1 ]] && echo 0 || echo 1)} == 1 ]] || werror=
+    cc=("${compiler[@]}" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 "${cppflags[@]}" "${cflags[@]}" -Wall -Wextra)
     includes=(-I"$root/include" -I"$upstream/include" -I"$generated")
-    "${cc[@]}" -Werror "${includes[@]}" -c "$root/src/core.c" -o "$build/core.o"
-    "${cc[@]}" -Werror "${includes[@]}" -c "$root/src/qnx_backend.c" -o "$build/qnx_backend.o"
+    "${cc[@]}" $werror "${includes[@]}" -c "$root/src/core.c" -o "$build/core.o"
+    "${cc[@]}" $werror "${includes[@]}" -c "$root/src/qnx_backend.c" -o "$build/qnx_backend.o"
     "${cc[@]}" "${includes[@]}" -c "$generated/fuse_opt.c" -o "$build/fuse_opt.o"
     "${cc[@]}" "${includes[@]}" -c "$upstream/lib/fuse_log.c" -o "$build/fuse_log.o"
     rm -f "$build/libfuse3.a"
     "$archiver" rcs "$build/libfuse3.a" "$build/core.o" "$build/qnx_backend.o" \
         "$build/fuse_opt.o" "$build/fuse_log.o"
-    "${cc[@]}" -Werror -I"$root/include" "$root/src/mount.c" -o "$build/qfuse-mount"
-    "${cc[@]}" -Werror -I"$root/include" "$root/src/unmount.c" -o "$build/qfuse-unmount"
+    "${cc[@]}" $werror -I"$root/include" "$root/src/mount.c" "${ldflags[@]}" -o "$build/qfuse-mount"
+    "${cc[@]}" $werror -I"$root/include" "$root/src/unmount.c" "${ldflags[@]}" -o "$build/qfuse-unmount"
     echo "Built QFuse for $arch in $build"
     ;;
 install)

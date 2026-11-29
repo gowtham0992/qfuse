@@ -10,6 +10,11 @@
  *   cve/ok             -> target.txt          (must keep working)
  *   cve/leak-absolute  -> /data/qfuse/cve-local-secret
  *   cve/leak-relative  -> ../../../../../../../../data/qfuse/cve-local-secret
+ *   cve/dir-escape     -> /data/qfuse     (a directory, used as cve/dir-escape/...)
+ *   cve/hop1           -> sub/hop2        (allowed on its own)
+ *   cve/sub/hop2       -> ../../../../../../../../data/qfuse/cve-local-secret
+ * QFUSE_SSHFS_OPTIONS replaces the mount options; "ro" keeps SSHFS's defaults,
+ * its directory cache included.
  *
  * CVE-2026-48711: a mount source "[-oProxyCommand=CMD]:/path" with a
  * path-valued sftp_server made ssh run CMD on the client.
@@ -67,8 +72,9 @@ static int mount_sshfs(void)
     if (server_pid < 0) return -1;
     if (!server_pid) {
         setenv("LD_LIBRARY_PATH", "/data/qfuse/lib", 1);
+        const char *options = getenv("QFUSE_SSHFS_OPTIONS");
         execl(binary(), "sshfs", "qfuse-source:/data", MOUNTPOINT, "-f", "-s", "-F", config(),
-              "-o", "ro,dir_cache=no,no_readahead,sync_readdir", (char *)NULL);
+              "-o", options ? options : "ro,dir_cache=no,no_readahead,sync_readdir", (char *)NULL);
         _exit(127);
     }
     for (int i = 0; i < 300; i++) {
@@ -131,8 +137,11 @@ static void symlink_containment(void)
     verdict(n == 7 && !strcmp(buf, "inside\n") && l == 10 && !strcmp(link, "target.txt"),
             "a symlink inside the share still works: cve/ok -> target.txt reads \"inside\"");
 
-    static const char *escapes[] = {"leak-absolute", "leak-relative"};
-    for (int i = 0; i < 2; i++) {
+    /* A link as the last component, a link to a directory as a middle
+     * component, and a chain of two links whose second one escapes. */
+    static const char *escapes[] = {"leak-absolute", "leak-relative", "dir-escape/cve-local-secret",
+                                    "hop1"};
+    for (int i = 0; i < 4; i++) {
         char path[128], what[768];
         snprintf(path, sizeof(path), MOUNTPOINT "/cve/%s", escapes[i]);
         l = readlink(path, link, sizeof(link) - 1);
@@ -175,6 +184,11 @@ static void argument_injection(void)
     }
     if (!done) { kill(pid, SIGKILL); waitpid(pid, &status, 0); }
     nap(500);
+    if (done && WIFEXITED(status) && WEXITSTATUS(status) == 127) {
+        verdict(0, "CVE-2026-48711: SSHFS could not be started, so nothing was tested");
+        rmdir(MOUNTPOINT);
+        return;
+    }
     struct stat st;
     int ran = !stat(PWNED, &st);
     verdict(!ran, ran ? "CVE-2026-48711: the mount source \"[-oProxyCommand=...]:/data\" made ssh run a command on QNX"

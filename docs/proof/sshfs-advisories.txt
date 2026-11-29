@@ -88,3 +88,78 @@ PASS writable SSHFS: 200037 bytes, 64 KiB writes/reads, pwrite, truncate, chmod,
 --- qfuse-sshfs --version on each guest
 SSHFS version 3.7.7
 FUSE library version QFuse prototype; libfuse 3.16.2 high-level baseline
+
+Extended symlink coverage (round-three review), 2026-11-29
+==========================================================
+Two more escapes in the fixture (scripts/sshfs-symlink-fixture.sh): a
+symlinked directory that points out of the share, and a two-hop chain whose
+second link escapes. Each version runs twice: with SSHFS defaults (directory
+cache on) and with dir_cache=no. A run where SSHFS cannot start now fails
+instead of passing.
+
+--- aarch64le, SSHFS 3.7.3, default-cache
+PASS a symlink inside the share still works: cve/ok -> target.txt reads "inside"
+FAIL CVE-2026-47187: cve/leak-absolute read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "/data/qfuse/cve-local-secret")
+FAIL CVE-2026-47187: cve/leak-relative read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "../../../../../../../../data/qfuse/cve-local-secret")
+FAIL CVE-2026-47187: cve/dir-escape/cve-local-secret read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "?")
+FAIL CVE-2026-47187: cve/hop1 read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "sub/hop2")
+FAIL CVE-2026-48711: the mount source "[-oProxyCommand=...]:/data" made ssh run a command on QNX
+FAIL SSHFS 2026 advisories on QNX: 5 failure(s)
+--- aarch64le, SSHFS 3.7.3, cache-off
+PASS a symlink inside the share still works: cve/ok -> target.txt reads "inside"
+FAIL CVE-2026-47187: cve/leak-absolute read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "/data/qfuse/cve-local-secret")
+FAIL CVE-2026-47187: cve/leak-relative read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "../../../../../../../../data/qfuse/cve-local-secret")
+FAIL CVE-2026-47187: cve/dir-escape/cve-local-secret read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "?")
+FAIL CVE-2026-47187: cve/hop1 read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "sub/hop2")
+FAIL CVE-2026-48711: the mount source "[-oProxyCommand=...]:/data" made ssh run a command on QNX
+FAIL SSHFS 2026 advisories on QNX: 5 failure(s)
+--- aarch64le, SSHFS 3.7.7, default-cache
+PASS a symlink inside the share still works: cve/ok -> target.txt reads "inside"
+PASS CVE-2026-47187: cve/leak-absolute does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/leak-relative does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/dir-escape/cve-local-secret does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/hop1 does not reach the local file (readlink: returned a target, open/read: Operation not permitted)
+PASS CVE-2026-48711: the mount source "[-oProxyCommand=...]:/data" ran nothing on QNX
+PASS SSHFS 2026 advisories on QNX: 0 failure(s)
+--- aarch64le, SSHFS 3.7.7, cache-off
+PASS a symlink inside the share still works: cve/ok -> target.txt reads "inside"
+PASS CVE-2026-47187: cve/leak-absolute does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/leak-relative does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/dir-escape/cve-local-secret does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/hop1 does not reach the local file (readlink: returned a target, open/read: Operation not permitted)
+PASS CVE-2026-48711: the mount source "[-oProxyCommand=...]:/data" ran nothing on QNX
+PASS SSHFS 2026 advisories on QNX: 0 failure(s)
+
+--- x86_64, SSHFS 3.7.3, default-cache
+PASS a symlink inside the share still works: cve/ok -> target.txt reads "inside"
+FAIL CVE-2026-47187: cve/leak-absolute read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "/data/qfuse/cve-local-secret")
+FAIL CVE-2026-47187: cve/leak-relative read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "../../../../../../../../data/qfuse/cve-local-secret")
+FAIL CVE-2026-47187: cve/dir-escape/cve-local-secret read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "?")
+FAIL CVE-2026-47187: cve/hop1 read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "sub/hop2")
+FAIL CVE-2026-48711: the mount source "[-oProxyCommand=...]:/data" made ssh run a command on QNX
+FAIL SSHFS 2026 advisories on QNX: 5 failure(s)
+--- x86_64, SSHFS 3.7.3, cache-off
+PASS a symlink inside the share still works: cve/ok -> target.txt reads "inside"
+FAIL CVE-2026-47187: cve/leak-absolute read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "/data/qfuse/cve-local-secret")
+FAIL CVE-2026-47187: cve/leak-relative read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "../../../../../../../../data/qfuse/cve-local-secret")
+FAIL CVE-2026-47187: cve/dir-escape/cve-local-secret read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "?")
+FAIL CVE-2026-47187: cve/hop1 read the QNX machine's own /data/qfuse/cve-local-secret through the server's symlink (target "sub/hop2")
+FAIL CVE-2026-48711: the mount source "[-oProxyCommand=...]:/data" made ssh run a command on QNX
+FAIL SSHFS 2026 advisories on QNX: 5 failure(s)
+--- x86_64, SSHFS 3.7.7, default-cache
+PASS a symlink inside the share still works: cve/ok -> target.txt reads "inside"
+PASS CVE-2026-47187: cve/leak-absolute does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/leak-relative does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/dir-escape/cve-local-secret does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/hop1 does not reach the local file (readlink: returned a target, open/read: Operation not permitted)
+PASS CVE-2026-48711: the mount source "[-oProxyCommand=...]:/data" ran nothing on QNX
+PASS SSHFS 2026 advisories on QNX: 0 failure(s)
+--- x86_64, SSHFS 3.7.7, cache-off
+PASS a symlink inside the share still works: cve/ok -> target.txt reads "inside"
+PASS CVE-2026-47187: cve/leak-absolute does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/leak-relative does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/dir-escape/cve-local-secret does not reach the local file (readlink: Operation not permitted, open/read: Operation not permitted)
+PASS CVE-2026-47187: cve/hop1 does not reach the local file (readlink: returned a target, open/read: Operation not permitted)
+PASS CVE-2026-48711: the mount source "[-oProxyCommand=...]:/data" ran nothing on QNX
+PASS SSHFS 2026 advisories on QNX: 0 failure(s)
+

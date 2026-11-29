@@ -1,0 +1,77 @@
+QFuse: the server-side deadline under a priority ceiling
+==========================================================
+
+Recorded 2026-11-29 on the QNX 8.0 QEMU guests (aarch64le virt and x86_64,
+four CPUs each) with tests/test_deadline.c.
+
+The case: mount started with QFUSE_MAX_PRIORITY=20 and QFUSE_DEADLINE=30:400.
+A priority-40 client reads a file whose callback stalls, while priority-25
+threads keep every CPU busy. Workers run at the ceiling (20); before the fix
+the deadline monitor was capped at the ceiling too, so it never ran and the
+client waited past the deadline. The fix lets the monitor follow the client's
+priority (src/qnx_pool.inc, monitor_cap); it does no filesystem work, it only
+sends ETIMEDOUT.
+
+Limit (documented in docs/guide/usage.md): the deadline starts when a worker
+has received the request. A request no worker has received yet waits at the
+ceiling while threads above it hold every CPU.
+
+1. Before the fix (v0.9.0 library)
+----------------------------------
+## aarch64le
+PASS without a deadline a priority-40 read() of a stalled file is still waiting after 500 ms
+PASS with QFUSE_DEADLINE=30:50 a plain read() at priority 40 gets ETIMEDOUT between 50 and 250 ms
+PASS so do stat() and open(), which stall in getattr and in open
+PASS priority 30 itself has the deadline; a priority-10 read() is left waiting
+PASS the mount still answers another file while five callbacks are stuck
+PASS qfuse-mount start --deadline 30:50 sets the same deadline
+PASS so it does with priority-20 threads keeping every CPU busy
+FAIL with --max-priority 20 the deadline still holds while priority-25 threads keep every CPU busy
+exit status 0
+
+## x86_64
+PASS without a deadline a priority-40 read() of a stalled file is still waiting after 500 ms
+PASS with QFUSE_DEADLINE=30:50 a plain read() at priority 40 gets ETIMEDOUT between 50 and 250 ms
+PASS so do stat() and open(), which stall in getattr and in open
+PASS priority 30 itself has the deadline; a priority-10 read() is left waiting
+PASS the mount still answers another file while five callbacks are stuck
+PASS qfuse-mount start --deadline 30:50 sets the same deadline
+PASS so it does with priority-20 threads keeping every CPU busy
+FAIL with --max-priority 20 the deadline still holds while priority-25 threads keep every CPU busy
+exit status 0
+
+2. After the fix
+----------------
+## aarch64le
+INFO max-priority 20, deadline 30:400, priority-25 load returned -1, errno 260 (Connection timed out), after 403 ms
+PASS without a deadline a priority-40 read() of a stalled file is still waiting after 500 ms
+PASS with QFUSE_DEADLINE=30:50 a plain read() at priority 40 gets ETIMEDOUT between 50 and 250 ms
+PASS so do stat() and open(), which stall in getattr and in open
+PASS priority 30 itself has the deadline; a priority-10 read() is left waiting
+PASS the mount still answers another file while five callbacks are stuck
+PASS qfuse-mount start --deadline 30:50 sets the same deadline
+PASS so it does with priority-20 threads keeping every CPU busy
+PASS with --max-priority 20 the deadline still holds while priority-25 threads keep every CPU busy
+exit status 0
+
+## x86_64
+INFO max-priority 20, deadline 30:400, priority-25 load returned -1, errno 260 (Connection timed out), after 412 ms
+PASS without a deadline a priority-40 read() of a stalled file is still waiting after 500 ms
+PASS with QFUSE_DEADLINE=30:50 a plain read() at priority 40 gets ETIMEDOUT between 50 and 250 ms
+PASS so do stat() and open(), which stall in getattr and in open
+PASS priority 30 itself has the deadline; a priority-10 read() is left waiting
+PASS the mount still answers another file while five callbacks are stuck
+PASS qfuse-mount start --deadline 30:50 sets the same deadline
+PASS so it does with priority-20 threads keeping every CPU busy
+PASS with --max-priority 20 the deadline still holds while priority-25 threads keep every CPU busy
+exit status 0
+
+
+3. Full native regression on the fixed library (build/spike/regress-only.sh), plus the SSHFS suites
+-----------------------------------------------------------------------------------------------
+## aarch64le: PASS 231 FAIL 0 EXITS 0
+## x86_64: PASS 231 FAIL 0 EXITS 0
+aarch64le readonly: PASS 16 FAIL 0
+x86_64 readonly: PASS 16 FAIL 0
+aarch64le --writable: PASS 2 FAIL 0
+x86_64 --writable: PASS 2 FAIL 0

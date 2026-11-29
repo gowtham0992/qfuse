@@ -235,6 +235,15 @@ the volume passes its check afterwards. This is a killed process on a running
 system; it says nothing about losing power, where the storage underneath
 matters too.
 
+One caveat about the driver you built in step 4: it is the release as
+published. Killed at random points in the middle of writes, that driver can
+leave a volume its own checker cannot repair (10 of 400 kills in this
+repository's campaign, the same under Linux). `patches/exfat-crash-order.patch`,
+offered upstream as [relan/exfat#220](https://github.com/relan/exfat/pull/220),
+reorders its writes; with it the campaign found 0 of 400. Apply it before
+step 4 if you will kill the driver while it writes. Killing it idle, as
+above, is safe either way.
+
 A filesystem that *hangs* is handled differently, and without killing anything:
 a client can bound its own wait with a signal or QNX's `TimerTimeout()`, and
 QFuse ends that wait even though the stuck callback has not returned.

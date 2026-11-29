@@ -814,7 +814,7 @@ def page(title, body, depth, current='', description=''):
 <a class="gh" href="{REPO}">{GITHUB_ICON}<span>gowtham0992/qfuse</span></a>{THEME_BUTTON}</div></header>
 {body}
 <footer><div class="foot"><div><a class="brand" href="{up}index.html"><img src="{up}assets/qfuse-mark.svg" alt=""><b>QFuse</b></a>
-<p>Linux FUSE filesystems as native QNX 8.0 resource managers. MIT licensed. Every number on this site is read from a recorded run in the repository when the site is built.</p></div>
+<p>Linux FUSE filesystems as native QNX 8.0 resource managers. QFuse's code is MIT; the built library also contains LGPL-2.1 parts of libfuse. Every number on this site is read from a recorded run in the repository when the site is built.</p></div>
 <div><p class="label">Learn</p><ul>{foot_learn}</ul></div><div><p class="label">Check</p><ul>{foot_check}</ul></div></div></footer>
 <script src="{up}site.js"></script></body></html>
 '''
@@ -1122,7 +1122,7 @@ def build_home(proof_count, steps):
 
     build_cmds = ('source "$QNX_SDP_ROOT/qnxsdp-env.sh"\nexport QFUSE_ARCH=x86_64      # or aarch64le\n'
                   'make install-sshfs            # library, tools and SSHFS')
-    apk_cmds = 'apk add qfuse sshfs     # + qfuse-dev to build\nsshfs user@host:/dir /mnt/dir -f'
+    apk_cmds = '# once QNX publishes them (submitted)\napk add qfuse sshfs     # + qfuse-dev to build\nsshfs user@host:/dir /mnt/dir -f'
     body = f'''<main id="main">
 <div class="band"><section class="hero">
 <div><p class="label">Open-source port · <b>libfuse3 for QNX 8.0</b></p>
@@ -1131,14 +1131,14 @@ def build_home(proof_count, steps):
 and mounts as an ordinary QNX path, served by its own process. Kill that process and the system carries on; QFuse checks the volume and brings it back.</p>
 <div class="cta"><a class="btn primary" href="codelab/index.html">Start the codelab <small>{total} min</small><span class="arr">&rarr;</span></a>
 <a class="btn" href="{REPO}">Source on GitHub</a></div>
-<ul class="specs"><li>v0.9.0</li><li>x86_64 and aarch64le</li><li>FUSE 3 high-level API</li><li>verified in QEMU</li><li>MIT</li></ul></div>
+<ul class="specs"><li>v0.9.0</li><li>x86_64 and aarch64le</li><li>FUSE 3 high-level API</li><li>verified in QEMU</li><li>MIT, with LGPL-2.1 libfuse parts</li></ul></div>
 {terminal_html(items, when)}
 </section></div>
 
 <div class="wrap">
 <div class="facts"><div><b>{len(ported)}</b><span>filesystems ported and tested: exFAT, SSHFS, bindfs and s3fs</span></div>
 <div><b>{merged}</b><span>porting changes merged by upstream maintainers</span></div>
-<div><b>{kills}</b><span>random kills of the exFAT driver in each campaign run, every volume checked and remounted</span></div>
+<div><b>{kills}</b><span>random kills per guest of the exFAT driver with its crash-order patch; none left a volume its checker could not repair</span></div>
 <div><b>{proof_count}</b><span>recorded runs, kept as printed, failing ones included</span></div></div>
 
 <section class="sec"><div class="sec-head"><p class="label">01 · How it works</p><div>

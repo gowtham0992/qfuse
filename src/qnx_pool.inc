@@ -141,10 +141,12 @@ static _Atomic int cancel_monitor_stop;
  * itself again when no such client is waiting. Guarded by pending_mutex. */
 static pthread_t monitor_thread;
 static int monitor_running, monitor_base, monitor_now;
+/* The monitor follows the waiting client's priority even above a priority
+ * ceiling: it runs no filesystem code, it only answers the client at its
+ * deadline, and a deadline that load between the ceiling and the client could
+ * delay would not be one. */
 static int monitor_cap(int priority)
 {
-    if (server.ceiling && priority > server.ceiling)
-        priority = server.ceiling > monitor_base ? server.ceiling : monitor_base;
     return priority < monitor_base ? monitor_base : priority;
 }
 static void monitor_follow(int priority)

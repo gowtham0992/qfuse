@@ -5,10 +5,14 @@ pkgrel=0
 _libfuse=3.16.2
 pkgdesc="libfuse3 for QNX: Linux FUSE 3 filesystems as native resource managers"
 url="https://github.com/gowtham0992/qfuse"
-arch="all"
+# build-native.sh supports these two QNX architectures.
+arch="x86_64 aarch64"
 license="MIT AND LGPL-2.1-only"
 makedepends="bash python3 qnx-microkernel-dev qnx-libslog2-dev qnx-fs-core-dev"
 subpackages="$pkgname-dev"
+# The library has no shared object, so abuild cannot infer this one: the
+# headers and libfuse3.a come with the tools and licences they belong to.
+depends_dev="$pkgname=$pkgver-r$pkgrel"
 source="$pkgname-$pkgver.tar.gz::https://github.com/gowtham0992/qfuse/archive/refs/tags/v$pkgver.tar.gz
 	fuse-$_libfuse.tar.gz::https://github.com/libfuse/libfuse/releases/download/fuse-$_libfuse/fuse-$_libfuse.tar.gz
 	"

@@ -1131,7 +1131,7 @@ def build_home(proof_count, steps):
 and mounts as an ordinary QNX path, served by its own process. Kill that process and the system carries on; QFuse checks the volume and brings it back.</p>
 <div class="cta"><a class="btn primary" href="codelab/index.html">Start the codelab <small>{total} min</small><span class="arr">&rarr;</span></a>
 <a class="btn" href="{REPO}">Source on GitHub</a></div>
-<ul class="specs"><li>v0.9.0</li><li>x86_64 and aarch64le</li><li>FUSE 3 high-level API</li><li>verified in QEMU</li><li>MIT, with LGPL-2.1 libfuse parts</li></ul></div>
+<ul class="specs"><li>v0.9.1</li><li>x86_64 and aarch64le</li><li>FUSE 3 high-level API</li><li>verified in QEMU</li><li>MIT, with LGPL-2.1 libfuse parts</li></ul></div>
 {terminal_html(items, when)}
 </section></div>
 
@@ -1154,7 +1154,7 @@ never about FUSE.</p></div></div><div class="ports">{''.join(cards)}</div></sect
 
 <section class="sec"><div class="sec-head"><p class="label">03 · Get it</p><div>
 <h2>Build it with the SDK, or install it on QNX.</h2>
-<p>The same release, <code>v0.9.0</code>, two ways in.</p></div></div>
+<p>The same release, <code>v0.9.1</code>, two ways in.</p></div></div>
 <div class="ways"><div class="way"><p class="label">On a Linux host, with your QNX SDP 8.0</p>
 {code_block(build_cmds, 'sh', 'host')}
 <p>Cross-compiles the library, the tools and the ports for x86_64 or aarch64le, then you copy them to the

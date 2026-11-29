@@ -232,3 +232,8 @@ sshfs-doc-3.7.7-r0.apk, licence files:
 usr/share/licenses/sshfs/COPYING
 usr/share/licenses/sshfs/QFuse-MIT
 usr/share/licenses/sshfs/libfuse-LGPL2.txt
+
+v0.9.1 was then tagged at that commit (33814ac). GitHub's v0.9.1 tarball,
+sha512 35ac5a55830ee3314667c297e0c43701..., has the same files as the tarball built
+above except this proof section, which records the build itself. The recipe
+now names v0.9.1 with that checksum.

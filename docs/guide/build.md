@@ -54,6 +54,23 @@ source scripts/qnx-compiler-env.sh
 python3 scripts/verify-package.py
 ```
 
+## On QNX itself: the packages
+
+On a QNX 8.0 self-hosted system (the QNX Developer Desktop, or an image made with
+QNX's `mkdistro`) QFuse builds with QNX's own clang, no SDK needed:
+
+```sh
+QFUSE_NATIVE=1 bash scripts/build-native.sh build x86_64 out    # or aarch64le
+QFUSE_NATIVE=1 bash scripts/build-native.sh install x86_64 out "$DESTDIR" /usr
+python3 scripts/test-host.py --native --junit test-results/junit-core.xml
+```
+
+That is what the `apk` recipes in [integration/aports](../../integration/aports/README.md)
+run. `abuild -r` there builds `qfuse`, `qfuse-dev` and `sshfs`; they are submitted to
+QNX's package repository as
+[qnx-ports/aports#839](https://github.com/qnx-ports/aports/pull/839) and
+[#840](https://github.com/qnx-ports/aports/pull/840).
+
 ## Own target
 
 The target needs a matching QNX 8.0 runtime and OpenSSH client. Deploy the QNX

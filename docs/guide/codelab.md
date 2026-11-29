@@ -294,10 +294,11 @@ To clean up the target: `rm -rf /data/card /data/qfuse` (and
    `tests/test_release_order.c` now holds every filesystem to the same rule.
    If the filesystem keeps state on a disk, add a check before restart and
    kill it mid-write, as `tests/test_exfat_crash.c` does.
-8. **Keep the patch small and send it upstream.** Of the three ports in this
-   repository, exFAT needed 7 added lines, bindfs 4, and SSHFS none. Both
-   patches were offered to their projects with a note of what was tested, and
-   both were merged within a day.
+8. **Keep the patch small and send it upstream.** Of the four ports in this
+   repository, exFAT needed 7 added lines, bindfs 4, SSHFS none, and s3fs 15
+   (an order-of-shutdown fix in its own code). The exFAT and bindfs patches
+   were offered to their projects with a note of what was tested, and both
+   were merged within a day.
 
 ## What this does not give you
 

@@ -485,6 +485,9 @@ box-shadow:0 40px 80px -40px rgba(6,10,14,.55),0 1px 0 rgba(255,255,255,.04) ins
 .dg .mask{fill:var(--surface)}
 .doc .diagram{margin:28px 0 32px;padding:24px 24px 18px}
 
+.ways{display:grid;grid-template-columns:1fr 1fr;gap:32px}
+.way{border-top:1px solid var(--ink);padding-top:18px;min-width:0}.way>p:not(.label){font-size:15px;color:var(--muted);margin:0}
+.way .code{margin:14px 0 14px}
 .ports{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px}
 .port{border-top:1px solid var(--ink);padding-top:18px}
 .port .num{display:flex;align-items:baseline;gap:10px;margin:18px 0 14px}
@@ -658,7 +661,7 @@ footer{margin-top:120px;border-top:1px solid var(--line)}
 .hero{padding-top:40px;padding-bottom:48px}.lede{font-size:18px}.term-body{height:400px;font-size:12px;padding:14px}
 .term-bar .where{display:none}
 .facts{grid-template-columns:1fr}.facts div,.facts div:nth-child(3){border-left:0;padding:24px 0;border-top:1px solid var(--line)}.facts div:first-child{border-top:0}
-.facts b{font-size:44px}.sec{padding-top:80px}.sec h2{font-size:31px}.ports{grid-template-columns:1fr}
+.facts b{font-size:44px}.sec{padding-top:80px}.sec h2{font-size:31px}.ports,.ways{grid-template-columns:1fr}
 .diagram{padding:20px 12px 16px}.dg-wide{display:none}.dg-tall{display:block}
 .ledger li{grid-template-columns:40px minmax(0,1fr);gap:6px 12px}.ledger .res{grid-column:2}
 .rt{padding:22px 18px}.rt-row{grid-template-columns:1fr;gap:10px}
@@ -1117,6 +1120,9 @@ def build_home(proof_count, steps):
     step_list = ''.join('<li><a href="codelab/%s.html"><span class="n">%02d</span><span>%s</span><span class="m">%d min</span></a></li>' % (
         s['file'], int(s['n']), inline(s['title'], lambda t: t), s['min']) for s in numbered)
 
+    build_cmds = ('source "$QNX_SDP_ROOT/qnxsdp-env.sh"\nexport QFUSE_ARCH=x86_64      # or aarch64le\n'
+                  'make install-sshfs            # library, tools and SSHFS')
+    apk_cmds = 'apk add qfuse sshfs     # + qfuse-dev to build\nsshfs user@host:/dir /mnt/dir -f'
     body = f'''<main id="main">
 <div class="band"><section class="hero">
 <div><p class="label">Open-source port · <b>libfuse3 for QNX 8.0</b></p>
@@ -1125,7 +1131,7 @@ def build_home(proof_count, steps):
 and mounts as an ordinary QNX path, served by its own process. Kill that process and the system carries on; QFuse checks the volume and brings it back.</p>
 <div class="cta"><a class="btn primary" href="codelab/index.html">Start the codelab <small>{total} min</small><span class="arr">&rarr;</span></a>
 <a class="btn" href="{REPO}">Source on GitHub</a></div>
-<ul class="specs"><li>x86_64 and aarch64le</li><li>FUSE 3 high-level API</li><li>verified in QEMU</li><li>MIT</li></ul></div>
+<ul class="specs"><li>v0.9.0</li><li>x86_64 and aarch64le</li><li>FUSE 3 high-level API</li><li>verified in QEMU</li><li>MIT</li></ul></div>
 {terminal_html(items, when)}
 </section></div>
 
@@ -1146,12 +1152,26 @@ process that answers messages, so QFuse turns those messages into the same FUSE 
 <p>Each one is the upstream release, built with the SDK's <code>qcc</code> against QFuse. The changes are about the operating system,
 never about FUSE.</p></div></div><div class="ports">{''.join(cards)}</div></section>
 
-<section class="sec"><div class="sec-head"><p class="label">03 · When it breaks</p><div>
+<section class="sec"><div class="sec-head"><p class="label">03 · Get it</p><div>
+<h2>Build it with the SDK, or install it on QNX.</h2>
+<p>The same release, <code>v0.9.0</code>, two ways in.</p></div></div>
+<div class="ways"><div class="way"><p class="label">On a Linux host, with your QNX SDP 8.0</p>
+{code_block(build_cmds, 'sh', 'host')}
+<p>Cross-compiles the library, the tools and the ports for x86_64 or aarch64le, then you copy them to the
+target. <a href="guide/build.html">Build and deploy</a>.</p></div>
+<div class="way"><p class="label">On a QNX 8.0 self-hosted system</p>
+{code_block(apk_cmds, 'sh', 'qnx')}
+<p>Built natively with QNX's clang and <code>abuild</code>, tested on both architectures, and submitted to QNX's package
+repository as <a href="https://github.com/qnx-ports/aports/pull/839">qnx-ports/aports#839</a> and
+<a href="https://github.com/qnx-ports/aports/pull/840">#840</a>. Until QNX publishes them, build them from
+<a href="{REPO}/tree/main/integration/aports">the recipes</a>.</p></div></div></section>
+
+<section class="sec"><div class="sec-head"><p class="label">04 · When it breaks</p><div>
 <h2>A filesystem is one process, and QNX treats it like one.</h2>
 <p>Each row is a test that ran on QNX 8.0 and is recorded in the repository.</p></div></div>
 <ol class="ledger">{ledger}</ol></section>
 
-<section class="sec"><div class="sec-head"><p class="label">04 · Measured</p><div>
+<section class="sec"><div class="sec-head"><p class="label">05 · Measured</p><div>
 <h2>Filesystem work runs at its client's priority.</h2>
 <p>Two 1&nbsp;kHz loops share CPU 0 with a filesystem whose callbacks use the processor. The priority-60 loop keeps its timing while the filesystem is busy,
 stalled and killed; the priority-10 loop, at the clients' own priority, falls behind.</p></div></div>
@@ -1160,13 +1180,13 @@ stalled and killed; the priority-10 loop, at the clients' own priority, falls be
 <p class="note">{html.escape(turns[0].upper() + turns[1:]) if turns else ''}. QNX 8.0 in QEMU on a laptop: emulator timings, not a real-time guarantee.
 Source: <a href="proof/demo-current.txt">demo-current.txt</a>.</p></div></section>
 
-<section class="sec teaser"><div class="sec-head"><p class="label">05 · Codelab</p>
+<section class="sec teaser"><div class="sec-head"><p class="label">06 · Codelab</p>
 <h2>Port the exFAT driver in {total} minutes.</h2><p>Seven added lines, one mount, one deliberate kill, and a volume that macOS
 and Linux still accept afterwards. Progress is saved in your browser as you go.</p>
 <div class="cta"><a class="btn primary" href="codelab/index.html">Open the codelab <span class="arr">&rarr;</span></a></div></div>
 <ol class="steps">{step_list}</ol></section>
 
-<section class="sec"><div class="sec-head"><p class="label">06 · Upstream</p><div>
+<section class="sec"><div class="sec-head"><p class="label">07 · Upstream</p><div>
 <h2>Fixes go back where they belong.</h2><p>The ports stay small because the porting changes were offered to their projects, with a note of what was tested.</p></div></div>
 <ul class="up">{upstream}</ul></section>
 

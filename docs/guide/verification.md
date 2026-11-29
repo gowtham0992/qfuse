@@ -563,7 +563,7 @@ aarch64, made with QNX's own `mkdistro`. On each system:
 
 Before this, `build-native.sh` required the SDK's `qcc` and `test-host.py` required
 sanitizers, so neither ran on QNX itself
-([aports-qfuse.txt](../proof/aports-qfuse.txt)). The recipe is not submitted yet.
+([aports-qfuse.txt](../proof/aports-qfuse.txt)). Both recipes are submitted, as [qnx-ports/aports#839](https://github.com/qnx-ports/aports/pull/839) and [#840](https://github.com/qnx-ports/aports/pull/840).
 The build systems run in QEMU under emulation, not on hardware.
 
 ## Real-time foundation

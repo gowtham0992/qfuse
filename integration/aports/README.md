@@ -22,8 +22,8 @@ includes), and sources come from tagged releases.
 `sshfs/APKBUILD` starts from Alpine's recipe (credited in its `Alpine-Maintainer`
 line). Two changes for QNX: it links `-lsocket`, where QNX keeps the socket
 functions, and `install-helper-portable-ln.patch` replaces GNU `ln --relative` in
-SSHFS's install script, which BusyBox's `ln` (and so QNX's) does not have; that
-patch is meant for upstream. `check()` runs SSHFS's own `unit` test suite.
+SSHFS's install script, which BusyBox's `ln` (and so QNX's) does not have; the same
+fix is offered upstream as [libfuse/sshfs#412](https://github.com/libfuse/sshfs/pull/412). `check()` runs SSHFS's own `unit` test suite.
 
 Status: built and tested on QNX 8.0 self-hosted systems for both architectures, from the published `v0.9.0` tag. Submitted as
 [qnx-ports/aports#839](https://github.com/qnx-ports/aports/pull/839) (qfuse) and

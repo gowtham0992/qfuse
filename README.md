@@ -323,6 +323,7 @@ unchanged), [SSHFS 3.7.7](https://github.com/libfuse/sshfs), the
 | QFuse build recipe for qnx-ports | [qnx-ports/build-files#334](https://github.com/qnx-ports/build-files/pull/334) | open, not yet reviewed |
 | QFuse as an `apk` package for QNX's package server, built natively on QNX | [qnx-ports/aports#839](https://github.com/qnx-ports/aports/pull/839) | open, 29 Nov 2026 |
 | SSHFS 3.7.7 as an `apk` package, built against QFuse | [qnx-ports/aports#840](https://github.com/qnx-ports/aports/pull/840) | open, 29 Nov 2026 |
+| SSHFS: make its install script's relative link without GNU `ln --relative`, which BusyBox (and so QNX) lacks | [libfuse/sshfs#412](https://github.com/libfuse/sshfs/pull/412) | open, 29 Nov 2026 |
 
 So the current development branches of the exFAT driver and of bindfs build
 for QNX 8.0 as they are. The ports here are still pinned to the last releases

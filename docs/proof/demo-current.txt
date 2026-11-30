@@ -1,9 +1,11 @@
 Terminal recording behind the narrated demo video
-Author-run, 2026-11-21 UTC. QNX 8.0 aarch64le, four-CPU QEMU guest, current build, driven by
+Author-run, 2026-11-30 UTC. QNX 8.0 aarch64le, four-CPU QEMU guest, v0.9.2 build of QFuse, and
+the exFAT driver 1.4.0 with both patches (exfat-qnx.patch and exfat-crash-order.patch), driven by
 scripts/demo-narrated.py through the local live lab; the Mac is the emulator host. Every line
 after a prompt is actual output. "laptop $" lines that are not shell commands describe a lab
 action (pausing the SFTP container, copying a file to the guest). Displayed commands omit
-long path prefixes and the LD_LIBRARY_PATH setting; scripts/demo-narrated.py has the exact ones.
+long path prefixes and the LD_LIBRARY_PATH setting; slog2info lines are shown without their
+timestamp and buffer columns. scripts/demo-narrated.py has the exact commands.
 
 
 === A card formatted on a Mac ===
@@ -13,7 +15,7 @@ laptop $ scp card.dmg qnx:/data/qfuse/card.img
 QNX $ devb-loopback loopback fd=/data/qfuse/card.img &   # QNX block device /dev/lo0
 QNX $ qfuse-mount start --restart --check "exfatfsck -p /dev/lo0" /data/card -- \
           mount.exfat-fuse /dev/lo0 /data/card
-/data/card: ready (pid 10272792)
+/data/card: ready (pid 2162712)
 QNX $ cat "/data/card/From my Mac.txt"; uname -sr > "/data/card/Written on QNX.txt"; ls /data/card
 Written on macOS
 From my Mac.txt
@@ -21,14 +23,14 @@ Written on QNX.txt
 
 === Kill the exFAT driver ===
 QNX $ slay -s KILL mount.exfat-fuse; sleep 3; qfuse-mount status /data/card
-/data/card: ready (pid 10407956)
+/data/card: ready (pid 2297876)
 Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
 Supervised: restarts after abnormal exit; restarted 1 time(s)
 QNX $ cat "/data/card/Written on QNX.txt"; qfuse-mount stop /data/card
 QNX 8.0.0
 Stopped /data/card
 laptop $ scp qnx:/data/qfuse/card.img card-back.dmg
-Mac $ hdiutil attach -nomount card-back.dmg; fsck_exfat -n /dev/disk7 | tail -1
+Mac $ hdiutil attach -nomount card-back.dmg; fsck_exfat -n /dev/disk4 | tail -1
 ** The volume CARD appears to be OK.
 Mac $ cat "/Volumes/CARD/Written on QNX.txt"
 QNX 8.0.0
@@ -38,7 +40,7 @@ laptop $ scripts/build-live-example.sh src/hello.c    # QNX SDP qcc, output into
 Built aarch64le/hello in the laptop share. No deployment copy to QNX.
 QNX $ qfuse-mount sshfs --restart -F live_ssh_config qfuse-laptop:/data /data/qfuse-laptop
 Starting background filesystem at /data/qfuse-laptop...
-/data/qfuse-laptop: ready (pid 10698774)
+/data/qfuse-laptop: ready (pid 2588694)
 Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
 QNX $ /data/qfuse-laptop/aarch64le/hello /data/qfuse-laptop/message.txt
 QNX aarch64le — executing from the laptop's shared build folder
@@ -51,7 +53,7 @@ Remote SFTP service paused; target control is independent.
 QNX $ timeout 2 cat /data/qfuse-laptop/src/hello.c
 reader gave up: exit 124
 QNX $ qfuse-mount status /data/qfuse-laptop
-/data/qfuse-laptop: ready (pid 10698774)
+/data/qfuse-laptop: ready (pid 2588694)
 Operations: 1/32; cancelled waits: 1; deferred cleanup: 0
 Supervised: restarts after abnormal exit; restarted 0 time(s)
 laptop $ resume the SFTP server
@@ -66,12 +68,26 @@ QNX $ test-realtime
 INFO two 1 kHz loops on CPU 0, sharing it with a filesystem whose callbacks use the processor and with its priority-10 clients; high-resolution timers; lateness in microseconds
 INFO                                      prio 60   prio 60   prio 60 |   prio 10
 INFO phase                                 median      99th       max |    median
-INFO no filesystem activity                   300      1024      3555 |       167
-INFO filesystem busy (4 clients)              215       366       654 |      2171
-INFO one callback stalled, others busy        215       367      2450 |      2123
-INFO filesystem killed                        240       533      1751 |       198
-INFO turns completed by the priority-60 loop in each 3000 ms phase: 3001, 3001, 3001, 3001
-INFO filesystem reads completed: 497 while busy, 496 while one callback was stalled; 1051 callbacks ran at priority 10 to 10
+INFO no filesystem activity                   370       721      1351 |       181
+INFO filesystem busy (4 clients)              244       284      1446 |      2101
+INFO one callback stalled, others busy        239       282       514 |      2120
+INFO filesystem killed                        118       366       679 |       253
+INFO turns completed by the priority-60 loop in each 3000 ms phase: 3002, 3001, 3001, 3001
+INFO priority-60 turns more than 1 ms late in each phase: 4, 1, 0, 0
+INFO filesystem reads completed: 517 while busy, 513 while one callback was stalled; 1088 callbacks ran at priority 10 to 10
 PASS the filesystem's callbacks ran at their clients' priority
 PASS the load is real: the priority-10 loop on the same CPU falls behind while the filesystem is busy
 PASS the priority-60 loop keeps its timing while the filesystem is busy, stalled and killed
+
+=== A deadline for a program that set none ===
+QNX $ qfuse-mount start --max-priority 20 --deadline 30:50 /data/stall -- \
+          busy-fs -f -o ro /data/stall    # its reads never return
+/data/stall: ready (pid 2875417)
+QNX $ on -p 40 cat /data/stall/stall-demo
+cat: /data/stall/stall-demo: Connection timed out
+exit status 1
+QNX $ slog2info -b qfuse | tail -2
+/data/stall: mounted read-only; priority ceiling 20; deadline 50 ms for priority 30 and above (0 = none)
+/data/stall: deadline: client pid 2916372 at priority 40 got ETIMEDOUT after 51 ms (message type 0x101); the callback is still running
+QNX $ qfuse-mount stop --force /data/stall
+Stopped /data/stall (forced)

@@ -864,7 +864,7 @@ def demo_transcript():
             items[-1][2] += '\n    ' + line.strip()
         else:
             cls = ('ok' if re.search(r'ready \(pid|appears to be OK|restarted 1 time|restored', line) else
-                   'fault' if re.search(r'gave up|cancelled waits: 1', line) else '')
+                   'fault' if re.search(r'gave up|cancelled waits: 1|timed out|ETIMEDOUT', line) else '')
             items.append(['out', line, cls])
     return items, (date.group(1), date.group(2)) if date else ('', ''), realtime
 
@@ -1099,6 +1099,7 @@ def build_home(proof_count, steps):
         if m and m.group(1) != 'phase':
             rows.append((m.group(1), int(m.group(2)), int(m.group(5))))
     turns = next((l[5:] for l in realtime if 'turns completed' in l), '')
+    late = next((l[5:] for l in realtime if 'more than 1 ms late' in l), '')
     passes = [l[5:] for l in realtime if l.startswith('PASS ')]
     top = max(max(a, b) for _, a, b in rows) * 1.08 if rows else 1
     chart = ''.join(
@@ -1177,7 +1178,7 @@ repository as <a href="https://github.com/qnx-ports/aports/pull/839">qnx-ports/a
 stalled and killed; the priority-10 loop, at the clients' own priority, falls behind.</p></div></div>
 <div class="rt"><p class="rt-legend"><span><i class="sw-hi"></i>priority-60 loop, median lateness</span><span><i class="sw-lo"></i>priority-10 loop, median lateness</span></p>
 {chart}<ul class="rt-pass">{''.join('<li>%s</li>' % html.escape(p) for p in passes)}</ul>
-<p class="note">{html.escape(turns[0].upper() + turns[1:]) if turns else ''}. QNX 8.0 in QEMU on a laptop: emulator timings, not a real-time guarantee.
+<p class="note">{html.escape(turns[0].upper() + turns[1:]) if turns else ''}{('; ' + html.escape(late)) if late else ''}. QNX 8.0 in QEMU on a laptop: emulator timings, not a real-time guarantee.
 Source: <a href="proof/demo-current.txt">demo-current.txt</a>.</p></div></section>
 
 <section class="sec teaser"><div class="sec-head"><p class="label">06 · Codelab</p>

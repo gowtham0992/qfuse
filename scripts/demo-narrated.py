@@ -39,6 +39,8 @@ def cleanup():
     subprocess.run([sys.executable, str(ROOT/'scripts/live-workflow.py'), 'stop', '--arch', ARCH], **quiet)
     subprocess.run(DOCKER+['exec', '-e', 'QFUSE_ARCH='+ARCH, SDK, 'bash', '/workspace/scripts/target-exec.sh',
         '/data/qfuse/qfuse-mount stop --force /data/card; slay -f devb-loopback; rm -f /data/qfuse/card.img; rmdir /data/card'], **quiet)
+    subprocess.run(DOCKER+['exec', '-e', 'QFUSE_ARCH='+ARCH, SDK, 'bash', '/workspace/scripts/target-exec.sh',
+        '/data/qfuse/qfuse-mount stop --force /data/stall; rmdir /data/stall'], **quiet)
     subprocess.run('hdiutil detach /Volumes/CARD', shell=True, **quiet)
 
 WORK.mkdir(parents=True, exist_ok=True)
@@ -103,6 +105,17 @@ try:
 
     scene('Filesystem work runs at its client\'s priority')
     target('/data/qfuse/test-realtime 2>&1 | grep -v "^QFuse:"', 'test-realtime')
+
+    scene('A deadline for a program that set none')
+    target('mkdir -p /data/stall; /data/qfuse/qfuse-mount start --max-priority 20 --deadline 30:50 /data/stall -- '
+           '/data/qfuse/qfuse-busy -f -o ro /data/stall | sed -n 2p',
+           'qfuse-mount start --max-priority 20 --deadline 30:50 /data/stall -- \\\n'
+           '          busy-fs -f -o ro /data/stall    # its reads never return')
+    target('on -p 40 cat /data/stall/stall-demo 2>&1; echo "exit status $?"',
+           'on -p 40 cat /data/stall/stall-demo')
+    target('slog2info -b qfuse | grep -E "deadline|mounted" | tail -2 | sed "s/^.* events[*]* *[0-9]* *//"',
+           'slog2info -b qfuse | tail -2')
+    target('/data/qfuse/qfuse-mount stop --force /data/stall | tail -1', 'qfuse-mount stop --force /data/stall')
 finally:
     source.write_bytes(original)
     if paused: live('restore')

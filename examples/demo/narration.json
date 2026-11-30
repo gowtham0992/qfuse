@@ -30,6 +30,11 @@
     "say": "Why a real time kernel matters. Two identical loops share one C P U with a filesystem that is using the processor for priority ten clients. QNX runs that work at the clients' priority, so the priority ten loop falls behind, and the priority sixty loop does not, even when a callback is stuck, or the filesystem is killed. These are medians on an emulator, not a hardware guarantee."
   },
   {
+    "scene": "A deadline for a program that set none",
+    "caption": "A filesystem whose reads never return, mounted with a priority ceiling of 20 and a 50 ms deadline for clients at priority 30 and above. An unmodified cat at priority 40 gets Connection timed out instead of hanging, and the QNX system log records it.",
+    "say": "Here a filesystem's reads never return. Mounted with a ceiling of twenty and a fifty millisecond deadline, an ordinary cat at priority forty gets connection timed out, instead of hanging. The QNX system log records which client it answered."
+  },
+  {
     "scene": "outro",
     "caption": "The source, the tests and their evidence, and a 30-minute codelab that ports the exFAT driver are on GitHub, and the build recipe is proposed to qnx-ports. QFuse is experimental: a tested subset of the FUSE 3 API, verified in QEMU on x86 and ARM.",
     "say": "The source, the tests and their evidence, and a thirty minute code lab that ports the ex fat driver, are on GitHub, and the build recipe is proposed to QNX ports. Q Fuse is experimental: a tested subset of the FUSE 3 A P I, verified in QEMU on x86 and ARM."

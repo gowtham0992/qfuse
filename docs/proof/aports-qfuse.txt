@@ -308,3 +308,9 @@ hello from the share
 hello.txt
 Stopped /data/sm4
 
+
+v0.9.2 was then tagged at the commit that records these runs (3a5049f).
+GitHub's v0.9.2 tarball, sha512 486974717fa169f2db66be6fe5e72438..., has the same code,
+tests, scripts and recipes as the tarball built above; it differs only in
+four documentation and proof files written after the runs. The recipe now
+names v0.9.2 with that checksum.

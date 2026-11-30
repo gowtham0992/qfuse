@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/QNX-8.0-0f766e" alt="QNX 8.0">
   <img src="https://img.shields.io/badge/API-FUSE%203%20high--level-0f766e" alt="FUSE 3 high-level API">
   <img src="https://img.shields.io/badge/targets-x86__64%20%7C%20aarch64le-475569" alt="x86_64 and aarch64le">
-  <a href="https://github.com/gowtham0992/qfuse/tags"><img src="https://img.shields.io/badge/release-v0.9.1-0f766e" alt="Release v0.9.1"></a>
+  <a href="https://github.com/gowtham0992/qfuse/tags"><img src="https://img.shields.io/badge/release-v0.9.2-0f766e" alt="Release v0.9.2"></a>
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20%2B%20LGPL--2.1%20parts-475569" alt="MIT, with LGPL-2.1 libfuse parts in the built library"></a>
 </p>
 
@@ -243,7 +243,7 @@ execution from host-only checks and lists the exact qualifications.
   now also runs with SSHFS's own options.
 - The two 2026 SSHFS advisories (CVE-2026-47187, CVE-2026-48711) reproduce on
   QNX with SSHFS 3.7.3 and not with the 3.7.7 now pinned.
-- The `apk` packages build natively on QNX x86_64 and aarch64 from the `v0.9.1`
+- The `apk` packages build natively on QNX x86_64 and aarch64 from the `v0.9.2`
   tag, pass their `check()`, install, and mount: libfuse's `hello.c` built with
   `pkg-config fuse3` alone, and an SFTP share through the packaged SSHFS.
 - One read or write call of any size is completed in full; `init` is told real

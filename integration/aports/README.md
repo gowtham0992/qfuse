@@ -25,7 +25,7 @@ functions, and `install-helper-portable-ln.patch` replaces GNU `ln --relative` i
 SSHFS's install script, which BusyBox's `ln` (and so QNX's) does not have; the same
 fix is offered upstream as [libfuse/sshfs#412](https://github.com/libfuse/sshfs/pull/412). `check()` runs SSHFS's own `unit` test suite.
 
-Status: built and tested on QNX 8.0 self-hosted systems for both architectures, from the published `v0.9.1` tag. Submitted as
+Status: built and tested on QNX 8.0 self-hosted systems for both architectures, from the published `v0.9.2` tag. Submitted as
 [qnx-ports/aports#839](https://github.com/qnx-ports/aports/pull/839) (qfuse) and
 [#840](https://github.com/qnx-ports/aports/pull/840) (sshfs), open
 ([aports-qfuse.txt](../../docs/proof/aports-qfuse.txt)). The
@@ -37,6 +37,6 @@ with QNX's `mkdistro`), with `abuild` set up:
 
 ```sh
 cd qfuse && abuild -r
-apk add --allow-untrusted ~/packages/*/*/qfuse-0.9.1-r0.apk ~/packages/*/*/qfuse-dev-0.9.1-r0.apk
+apk add --allow-untrusted ~/packages/*/*/qfuse-0.9.2-r0.apk ~/packages/*/*/qfuse-dev-0.9.2-r0.apk
 cd ../sshfs && abuild -r && apk add --allow-untrusted ~/packages/*/*/sshfs-3.7.7-r0.apk
 ```

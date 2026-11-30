@@ -116,6 +116,15 @@ static int creation_owner(struct qf_request *r, const char *path, struct fuse_fi
     result = qf_chown(r, path, info->cred.euid, gid, fi);
     return result < 0 ? -result : 0;
 }
+static int caller_in_group(const struct _client_info *info, gid_t gid)
+{
+    if (info->cred.egid == gid)
+        return 1;
+    for (unsigned i = 0; i < info->cred.ngroups; i++)
+        if (info->cred.grouplist[i] == gid)
+            return 1;
+    return 0;
+}
 static int writable(void)
 {
     return server.owner->readonly ? EROFS : 0;
@@ -387,15 +396,28 @@ static int io_sync(resmgr_context_t *ctp, io_sync_t *msg, iofunc_ocb_t *base)
     int e = iofunc_sync_verify(ctp, msg, base);
     if (e)
         return e;
-    if (!S_ISREG(base->attr->mode)) /* fsync() of a directory succeeds natively */
-        return S_ISDIR(base->attr->mode) ? EOK : EINVAL;
+    if (!S_ISREG(base->attr->mode) && !S_ISDIR(base->attr->mode))
+        return EINVAL;
+    /* fdatasync() asks for O_DSYNC and fsync() for O_SYNC; libfuse passes
+     * the first as datasync. */
+    int data = (msg->i.flag & O_DSYNC) && !(msg->i.flag & O_SYNC);
+    struct open_file *f = (struct open_file *)base;
+    /* A directory without a filesystem handle has nothing to sync, as natively. */
+    if (S_ISDIR(base->attr->mode) && !f->handle->opened)
+        return EOK;
     struct qf_request r;
     struct _client_info *info = NULL;
     e = request(ctp, base->ioflag, &r, &info);
     if (e)
         return e;
-    struct fuse_file_info *fi = file_info((struct open_file *)base);
-    int result = fi ? qf_fsync(&r, ((struct node *)base->attr)->path, 0, fi) : -EBADF;
+    const char *path = ((struct node *)base->attr)->path;
+    int result;
+    if (S_ISDIR(base->attr->mode))
+        result = qf_fsyncdir(&r, path, data, &f->handle->fi);
+    else {
+        struct fuse_file_info *fi = file_info(f);
+        result = fi ? qf_fsync(&r, path, data, fi) : -EBADF;
+    }
     iofunc_client_info_ext_free(&info);
     return result < 0 ? -result : 0;
 }

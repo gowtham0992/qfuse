@@ -1,0 +1,148 @@
+QFuse: fixes from the fourth review round
+=========================================
+
+Recorded 2026-11-29 on the QNX 8.0 QEMU guests (aarch64le virt and x86_64,
+four CPUs each). "Before" is the v0.9.1 library and server with the new
+tests; "after" is the fixed build. Tests: tests/test_modes.c,
+tests/test_deadline.c, tests/test_limits.c, tests/test_compat.c with
+tests/compat_fs.c, tests/test_ceiling.c and tests/test_abi_versions.c.
+
+What each check is about:
+- set-group-ID create: a file created with mode 06755 in a 02777 directory of
+  group 0 by a user outside group 0. Native QNX gives 4755.
+- allow_other: a mount started without it is usable by root only, as on
+  Linux; with it, by everyone.
+- open-file limit: an unprivileged user holding handles until refused; root
+  must still be able to open (64 handles are kept for root).
+- fdatasync and directory fsync reach the filesystem's fsync (datasync set)
+  and fsyncdir, as in libfuse.
+- deadline under a priority ceiling: --max-priority 20 --deadline 30:400,
+  priority-25 threads on every CPU; once with the request received before the
+  load, once sent while the load already runs.
+- stop with a stuck callback: SIGTERM, then a new stat() on the mount must not
+  wait for the draining server.
+- ABI: FUSE_USE_VERSION 30, 32 and 312 must link against libfuse3.a.
+- ceiling timing: the loop's turns more than 1 ms late, against the quiet
+  phase (the old "misses no turn" could not be shown by counting turns).
+
+The supplementary-group case passes on both builds: QNX's checks already see
+those groups. It stays as a parity check.
+
+1. Before (v0.9.1)
+------------------
+
+## aarch64le
+INFO an unprivileged user held 997 handles and was refused with errno 24; root's open then gave errno 24
+FAIL a user who exhausts the open-file limit gets EMFILE and root can still open
+INFO fdatasync: 0 datasync call(s), 1 full; fsync: 1 full; fsync of the root directory: 0 fsyncdir call(s)
+FAIL fdatasync reaches fsync with datasync set, fsync without it, and fsync of a directory reaches fsyncdir, as in libfuse
+INFO max-priority 20, deadline 30:400, priority-25 load returned -1, errno 260 (Connection timed out), after 401 ms
+INFO same, load already running when stat() is sent still waiting after 500 ms
+INFO after SIGTERM with a stuck callback, stat()  still waiting after 500 ms
+FAIL and while the load is already running when the request is sent
+FAIL a mount stopped while a callback is stuck leaves the namespace at once
+INFO open a group-only file through a supplementary group: native errno 0 mode 0640 owner 0:21005; through the mount errno 0 mode 0640 owner 0:21005
+INFO create with mode 06755 in a set-group-ID directory of another group: native errno 0 mode 4755 owner 21004:0; through the mount errno 0 mode 6755 owner 21004:0
+FAIL create with mode 06755 in a set-group-ID directory of another group: the mount grants what the native filesystem grants
+INFO without allow_other: root stat 0; user 21004 stat errno 0; with allow_other errno 0
+FAIL without allow_other only root, which mounted it, may use the mount; with it, everyone, as on Linux
+ABI version 30: does not link
+ABI undefined reference to `fuse_new_30'
+ABI version 32: does not link
+ABI undefined reference to `fuse_loop_mt_32'
+ABI version 35 (3.5, which maps to fuse_loop_mt_32): does not link
+ABI undefined reference to `fuse_loop_mt_32'
+ABI version 312 (built separately against the same library): does not link
+ABI implicit declaration of function 'fuse_loop_mt_312'
+ABI undefined reference to `fuse_loop_cfg_create', `fuse_loop_cfg_destroy',
+ABI   `fuse_loop_cfg_set_clone_fd', `fuse_loop_cfg_set_max_threads', `fuse_loop_mt_312'
+
+## x86_64
+INFO an unprivileged user held 997 handles and was refused with errno 24; root's open then gave errno 24
+FAIL a user who exhausts the open-file limit gets EMFILE and root can still open
+INFO open a group-only file through a supplementary group: native errno 0 mode 0640 owner 0:21005; through the mount errno 0 mode 0640 owner 0:21005
+INFO create with mode 06755 in a set-group-ID directory of another group: native errno 0 mode 4755 owner 21004:0; through the mount errno 0 mode 6755 owner 21004:0
+FAIL create with mode 06755 in a set-group-ID directory of another group: the mount grants what the native filesystem grants
+INFO without allow_other: root stat 0; user 21004 stat errno 0; with allow_other errno 0
+FAIL without allow_other only root, which mounted it, may use the mount; with it, everyone, as on Linux
+INFO fdatasync: 0 datasync call(s), 1 full; fsync: 1 full; fsync of the root directory: 0 fsyncdir call(s)
+FAIL fdatasync reaches fsync with datasync set, fsync without it, and fsync of a directory reaches fsyncdir, as in libfuse
+INFO max-priority 20, deadline 30:400, priority-25 load returned -1, errno 260 (Connection timed out), after 402 ms
+INFO same, load already running when stat() is sent still waiting after 500 ms
+INFO after SIGTERM with a stuck callback, stat()  still waiting after 500 ms
+FAIL and while the load is already running when the request is sent
+FAIL a mount stopped while a callback is stuck leaves the namespace at once
+ABI version 30: does not link
+ABI undefined reference to `fuse_new_30'
+ABI version 32: does not link
+ABI undefined reference to `fuse_loop_mt_32'
+ABI version 35 (3.5, which maps to fuse_loop_mt_32): does not link
+ABI undefined reference to `fuse_loop_mt_32'
+ABI version 312 (built separately against the same library): does not link
+ABI implicit declaration of function 'fuse_loop_mt_312'
+ABI undefined reference to `fuse_loop_cfg_create', `fuse_loop_cfg_destroy',
+ABI   `fuse_loop_cfg_set_clone_fd', `fuse_loop_cfg_set_max_threads', `fuse_loop_mt_312'
+
+2. After
+--------
+
+## aarch64le
+INFO an unprivileged user held 960 handles and was refused with errno 24; root's open then gave errno 0
+PASS a user who exhausts the open-file limit gets EMFILE and root can still open
+INFO open a group-only file through a supplementary group: native errno 0 mode 0640 owner 0:21005; through the mount errno 0 mode 0640 owner 0:21005
+PASS open a group-only file through a supplementary group: the mount grants what the native filesystem grants
+INFO create with mode 06755 in a set-group-ID directory of another group: native errno 0 mode 4755 owner 21004:0; through the mount errno 0 mode 4755 owner 21004:0
+PASS create with mode 06755 in a set-group-ID directory of another group: the mount grants what the native filesystem grants
+INFO without allow_other: root stat 0; user 21004 stat errno 13; with allow_other errno 0
+PASS without allow_other only root, which mounted it, may use the mount; with it, everyone, as on Linux
+INFO max-priority 20, deadline 30:400, priority-25 load returned -1, errno 260 (Connection timed out), after 403 ms
+INFO same, load already running when stat() is sent returned -1, errno 260 (Connection timed out), after 402 ms
+INFO after SIGTERM with a stuck callback, stat()  returned -1, errno 2 (No such file or directory), after 1 ms
+PASS with --max-priority 20 the deadline still holds while priority-25 threads keep every CPU busy
+PASS and while the load is already running when the request is sent
+PASS a mount stopped while a callback is stuck leaves the namespace at once
+INFO fdatasync: 1 datasync call(s), 0 full; fsync: 1 full; fsync of the root directory: 1 fsyncdir call(s)
+PASS fdatasync reaches fsync with datasync set, fsync without it, and fsync of a directory reaches fsyncdir, as in libfuse
+PASS with the ceiling the priority-50 loop keeps its quiet timing: median within 0.5 ms, and turns over 1 ms late within 1% of the quiet phase's
+INFO phase                               median      99th       max   turns >1 ms late
+INFO no filesystem activity                 360      1200      7503    3001        48
+INFO priority-55 client, no ceiling        2098      6138      9267    3006      2062
+INFO priority-55 client, ceiling 20         269       522      3133    3001         7
+ABI version 30: links
+ABI version 32: links
+ABI version 312: links
+
+## x86_64
+INFO an unprivileged user held 960 handles and was refused with errno 24; root's open then gave errno 0
+PASS a user who exhausts the open-file limit gets EMFILE and root can still open
+INFO max-priority 20, deadline 30:400, priority-25 load returned -1, errno 260 (Connection timed out), after 401 ms
+INFO same, load already running when stat() is sent returned -1, errno 260 (Connection timed out), after 402 ms
+INFO after SIGTERM with a stuck callback, stat()  returned -1, errno 2 (No such file or directory), after 1 ms
+PASS with --max-priority 20 the deadline still holds while priority-25 threads keep every CPU busy
+PASS and while the load is already running when the request is sent
+PASS a mount stopped while a callback is stuck leaves the namespace at once
+INFO fdatasync: 1 datasync call(s), 0 full; fsync: 1 full; fsync of the root directory: 1 fsyncdir call(s)
+PASS fdatasync reaches fsync with datasync set, fsync without it, and fsync of a directory reaches fsyncdir, as in libfuse
+INFO open a group-only file through a supplementary group: native errno 0 mode 0640 owner 0:21005; through the mount errno 0 mode 0640 owner 0:21005
+PASS open a group-only file through a supplementary group: the mount grants what the native filesystem grants
+INFO create with mode 06755 in a set-group-ID directory of another group: native errno 0 mode 4755 owner 21004:0; through the mount errno 0 mode 4755 owner 21004:0
+PASS create with mode 06755 in a set-group-ID directory of another group: the mount grants what the native filesystem grants
+INFO without allow_other: root stat 0; user 21004 stat errno 13; with allow_other errno 0
+PASS without allow_other only root, which mounted it, may use the mount; with it, everyone, as on Linux
+PASS with the ceiling the priority-50 loop keeps its quiet timing: median within 0.5 ms, and turns over 1 ms late within 1% of the quiet phase's
+INFO phase                               median      99th       max   turns >1 ms late
+INFO no filesystem activity                 333       874      9624    3001        18
+INFO priority-55 client, no ceiling        2051      6055      7990    3001      1910
+INFO priority-55 client, ceiling 20         254       419      2127    3001         3
+ABI version 30: links
+ABI version 32: links
+ABI version 312: links
+
+3. Full native regression on the fixed build, and the SSHFS suites
+-------------------------------------------------------------------
+aarch64le readonly: PASS 16 FAIL 0
+x86_64 readonly: PASS 16 FAIL 0
+aarch64le --writable: PASS 2 FAIL 0
+x86_64 --writable: PASS 2 FAIL 0
+## aarch64le: PASS 241 FAIL 0 EXITS 0
+## x86_64: PASS 241 FAIL 0 EXITS 0

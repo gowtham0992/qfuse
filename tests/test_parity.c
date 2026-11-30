@@ -425,7 +425,7 @@ int main(void)
         int quiet = open("/dev/null", O_WRONLY);
         if (quiet >= 0)
             dup2(quiet, STDERR_FILENO);
-        execl("/data/qfuse/qfuse-passthrough", "passthrough", "-f", MOUNT, NULL);
+        execl("/data/qfuse/qfuse-passthrough", "passthrough", "-f", "-o", "allow_other", MOUNT, NULL);
         _exit(127);
     }
     for (int i = 0; stat(mount_root, &st); i++) {

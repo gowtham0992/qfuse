@@ -39,8 +39,9 @@ WHY_NOT = {
     'lock': 'advisory locking is not provided', 'flock': 'advisory locking is not provided',
     'ioctl': 'no ioctl pass-through', 'poll': 'no poll support', 'bmap': 'not applicable',
     'fallocate': 'not called', 'copy_file_range': 'not called', 'lseek': 'not called',
-    'write_buf': 'the plain write callback is used instead', 'read_buf': 'the plain read callback is used instead',
-    'fsyncdir': 'not called', 'access': 'not called: permissions are checked from getattr',
+    'write_buf': 'not called: writes go to the plain write callback, and fail with ENOSYS without one',
+    'read_buf': 'not called: reads go to the plain read callback, and fail with ENOSYS without one',
+    'access': 'not called: permissions are checked from getattr',
 }
 # Mount options: accepted ones come from the option table in src/qnx_backend.c.
 KNOWN_OPTIONS = ['allow_other', 'allow_root', 'default_permissions', 'use_ino', 'readdir_ino',

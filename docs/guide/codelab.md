@@ -84,7 +84,7 @@ You are checking three things against the [supported profile](profile.md):
 | --- | --- | --- |
 | High-level API (`fuse_operations`, `fuse_main`)? Low-level `fuse_lowlevel_ops` is not supported. | High-level | Fine |
 | Which callbacks? | getattr, readdir, open, create, read, write, truncate, unlink, rmdir, mkdir, mknod, rename, utimens, chmod, chown, statfs, flush, fsync | All in the profile. `mknod` is only used for a filesystem that has no `create`; this one has both |
-| Which mount options? | `allow_other`, `default_permissions`, `fsname=`, `ro`, and `-s` | All accepted |
+| Which mount options? | `allow_other`, `default_permissions`, `fsname=`, `ro`, and `-s` | All accepted. The driver adds `allow_other` itself, so every user can use the card, as on Linux; without it, only root, which mounts it, could |
 
 `-s` matters. This driver is not thread-safe and asks FUSE for single-threaded
 operation. QFuse honours that by serializing its callbacks, so you do not need

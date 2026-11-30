@@ -51,7 +51,7 @@ int main(void)
     server = fork();
     CHECK(server >= 0);
     if (!server) {
-        execl("/data/qfuse/qfuse-passthrough", "passthrough", "-f", "/qfuse-permissions", NULL);
+        execl("/data/qfuse/qfuse-passthrough", "passthrough", "-f", "-o", "allow_other", "/qfuse-permissions", NULL);
         _exit(127);
     }
     snprintf(userfile, sizeof(userfile), "/qfuse-permissions%s/shared/by-user", fixture);

@@ -23,6 +23,9 @@ static void operation_unlock(pthread_mutex_t *mutex)
 }
 #define REQUEST_LIMIT 32
 #define OCB_LIMIT 1024
+/* Handles kept for root, so that no other user can lock root, the system's
+ * managers or qfuse-unmount out of a mount by holding every handle. */
+#define OCB_ROOT_RESERVE 64
 /* A close may queue briefly for a flush callback, but it must never trap its
  * caller. Process exit closes descriptors on behalf of a client that can no
  * longer be unblocked, so the wait is bounded in time and in receiver threads. */
@@ -356,6 +359,7 @@ static int borrow_namespace(void)
     const char *paths[] = {"/"};
     return !namespace_enter(paths, 1, 0, 0);
 }
+static void callback_priority(int client, int entering);
 static int callback_pause(unsigned *depth)
 {
     /* Control messages cannot smuggle a foreign callback past admission. */
@@ -363,11 +367,19 @@ static int callback_pause(unsigned *depth)
         return -EAGAIN;
     callback_depth++;
     waiting_begin();
+    /* The filesystem's own code runs under the priority ceiling. */
+    if (current_request && callback_depth == 1)
+        callback_priority(current_request->priority, 1);
     *depth = state_drop();
     return 0;
 }
 static void callback_resume(unsigned depth)
 {
+    /* Back to QFuse's level first, while the request still counts as
+     * waiting: a worker starved at the ceiling after its callback returned can
+     * then still be answered at the client's deadline. */
+    if (current_request && callback_depth == 1)
+        callback_priority(current_request->priority, 0);
     state_restore(depth);
     callback_depth--;
     waiting_end();

@@ -428,6 +428,22 @@ static int start_mount(const char *mount, char **command, unsigned timeout)
     char record[PATH_SIZE], lock[PATH_SIZE], log[PATH_SIZE];
     paths(mount, record, lock, log);
     int locked = lock_record(lock);
+    /* A supervised restart that a stop overtook while it waited for the lock
+     * ends here, as it would have before the check. */
+    if (restarting_record[0]) {
+        char stop[PATH_SIZE], super[PATH_SIZE];
+        struct stat st;
+        companion(record, ".stop", stop);
+        if (!lstat(stop, &st)) {
+            qf_log(SLOG2_INFO, "%s: stop requested while it was down; not restarting", mount);
+            companion(record, ".super", super);
+            unlink(record);
+            unlink(stop);
+            unlink(super);
+            restarting_record[0] = 0;
+            _exit(0);
+        }
+    }
     struct mount_record old;
     struct qfuse_admin_status status;
     if (!read_record(record, mount, &old)) {
@@ -619,10 +635,13 @@ static int manage(const char *action, const char *mount, int force)
                 fail("record stop request");
             close(m);
             /* The supervisor ends any check it is running and removes the
-             * mount's state; wait for it so that "stopped" is true. */
+             * mount's state; wait for it so that "stopped" is true. Let go of
+             * the lock first: a supervisor about to restart takes it, then
+             * sees the stop request and leaves. */
+            close(locked);
+            locked = -1;
             for (uint64_t end = now() + 5000000000ULL; now() < end && !kill(supervisor, 0);)
                 pause_short();
-            close(locked);
             if (!kill(supervisor, 0)) {
                 errno = ETIMEDOUT;
                 fail("stop recorded, but the supervisor has not finished yet");
@@ -821,6 +840,31 @@ static void supervise(const char *mount, char **command, unsigned timeout, int r
         strcpy(restarting_record, record);
     }
 }
+/* The SDK build installs SSHFS as qfuse-sshfs beside qfuse-mount; the apk
+ * package installs it as sshfs. Look beside this program first, then on
+ * PATH, for either name. */
+static int find_sshfs(const char *self, char *binary)
+{
+    static const char *const names[] = {"qfuse-sshfs", "sshfs"};
+    const char *slash = strrchr(self, '/');
+    for (int i = 0; slash && i < 2; i++) {
+        if (snprintf(binary, PATH_SIZE, "%.*s/%s", (int)(slash - self), self, names[i]) <
+                PATH_SIZE &&
+            !access(binary, X_OK))
+            return 1;
+    }
+    const char *search = getenv("PATH");
+    for (int i = 0; search && i < 2; i++)
+        for (const char *dir = search; *dir;) {
+            size_t length = strcspn(dir, ":");
+            if (length && snprintf(binary, PATH_SIZE, "%.*s/%s", (int)length, dir, names[i]) <
+                              PATH_SIZE &&
+                binary[0] == '/' && !access(binary, X_OK))
+                return 1;
+            dir += length + (dir[length] == ':');
+        }
+    return 0;
+}
 static int start_supervised(const char *mount, char **command, unsigned timeout,
                             const char *check)
 {
@@ -882,7 +926,7 @@ static int client_deadline(const char *text)
 static void usage(void)
 {
     fputs("Usage:\n  qfuse-mount sshfs [--max-priority P] [--deadline P:MS] [--cache S] [--restart]\n"
-          "      [-F config] [--rw] REMOTE MOUNT\n"
+          "      [--allow-other] [-F config] [--rw] REMOTE MOUNT\n"
           "  qfuse-mount start [--max-priority P] [--deadline P:MS] [--restart [--check COMMAND]]\n"
           "      MOUNT -- PROGRAM ARG...\n"
           "  qfuse-mount status MOUNT\n  qfuse-mount stop [--force] MOUNT\n"
@@ -890,7 +934,8 @@ static void usage(void)
           "--check runs COMMAND with sh before each restart; if it fails, the mount stays down.\n"
           "--max-priority runs the filesystem's callbacks at the client's priority, but never above P.\n"
           "--deadline answers clients at priority P or above with ETIMEDOUT after MS milliseconds.\n"
-          "--cache keeps file attributes for S seconds unless they are changed through the mount.\n",
+          "--cache keeps file attributes for S seconds unless they are changed through the mount.\n"
+          "--allow-other lets users other than root use an sshfs mount, as -o allow_other does.\n",
           stderr);
 }
 int main(int argc, char **argv)
@@ -951,13 +996,16 @@ int main(int argc, char **argv)
     }
     if (!strcmp(argv[1], "sshfs")) {
         const char *config = NULL, *cache = NULL;
-        int rw = 0, restart = 0, i = 2;
+        int rw = 0, restart = 0, shared = 0, i = 2;
         while (i < argc && argv[i][0] == '-') {
             if (!strcmp(argv[i], "--rw")) {
                 rw = 1;
                 i++;
             } else if (!strcmp(argv[i], "--restart")) {
                 restart = 1;
+                i++;
+            } else if (!strcmp(argv[i], "--allow-other")) {
+                shared = 1;
                 i++;
             } else if (!strcmp(argv[i], "--max-priority") && i + 1 < argc &&
                        priority_ceiling(argv[i + 1])) {
@@ -981,16 +1029,10 @@ int main(int argc, char **argv)
             return 2;
         }
         char binary[PATH_SIZE];
-        const char *slash = strrchr(argv[0], '/');
-        if (slash) {
-            int n = snprintf(binary, sizeof(binary), "%.*s/qfuse-sshfs", (int)(slash - argv[0]),
-                             argv[0]);
-            if (n >= PATH_SIZE) {
-                errno = ENAMETOOLONG;
-                fail("program path");
-            }
-        } else
-            strcpy(binary, "qfuse-sshfs");
+        if (!find_sshfs(argv[0], binary)) {
+            errno = ENOENT;
+            fail("find qfuse-sshfs or sshfs beside qfuse-mount or on PATH");
+        }
         char *command[12];
         int n = 0;
         command[n++] = binary;
@@ -1002,8 +1044,9 @@ int main(int argc, char **argv)
             command[n++] = (char *)config;
         }
         char options[128];
-        snprintf(options, sizeof(options), "%s,dir_cache=no,no_readahead,sync_readdir",
-                 rw ? "rw" : "ro");
+        /* Only root may use the mount unless it is shared, as on Linux. */
+        snprintf(options, sizeof(options), "%s%s,dir_cache=no,no_readahead,sync_readdir",
+                 rw ? "rw" : "ro", shared ? ",allow_other" : "");
         if (cache)
             snprintf(options + strlen(options), sizeof(options) - strlen(options),
                      ",attr_timeout=%s,entry_timeout=%s", cache, cache);

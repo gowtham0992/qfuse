@@ -5,6 +5,7 @@
  */
 #include <sys/stat.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <dirent.h>
 #include <errno.h>
@@ -34,6 +35,11 @@ static int failures;
             exit(1);                                                                               \
         }                                                                                          \
     } while (0)
+static void nap(long ms)
+{
+    struct timespec t = {ms / 1000, (ms % 1000) * 1000000L};
+    nanosleep(&t, NULL);
+}
 static void verdict(int ok, const char *text)
 {
     printf("%s %s\n", ok ? "PASS" : "FAIL", text);
@@ -163,7 +169,7 @@ int main(void)
         snprintf(log, sizeof(log), "%s/opens.log", root);
         setenv("QFUSE_OPEN_LOG", log, 1);
         const char *binary = getenv("QFUSE_INFLIGHT_BINARY");
-        execl(binary ? binary : "/data/qfuse/qfuse-inflight", "inflight", "-f", "/qfuse-limits",
+        execl(binary ? binary : "/data/qfuse/qfuse-inflight", "inflight", "-f", "-o", "allow_other", "/qfuse-limits",
               NULL);
         _exit(127);
     }
@@ -291,6 +297,60 @@ int main(void)
                by_path.st_ino == anchored.st_ino;
     verdict(held, "a descriptor held open across the churn keeps its data and inode identity");
     CHECK(!close(anchor));
+
+    /* An unprivileged user opening handles until it is refused must be told
+     * EMFILE, and must not be able to lock root out of the mount. */
+    struct hold {
+        int count, error, ready;
+    } *holds = mmap(NULL, 3 * sizeof(struct hold), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON,
+                    -1, 0);
+    CHECK(holds != MAP_FAILED);
+    snprintf(path, sizeof(path), "%s/many.txt", root);
+    fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0644);
+    CHECK(fd >= 0 && !close(fd) && !chmod(root, 0755));
+    snprintf(path, sizeof(path), "%s/many.txt", view);
+    pid_t holders[3];
+    for (int h = 0; h < 3; h++) {
+        holders[h] = fork();
+        CHECK(holders[h] >= 0);
+        if (!holders[h]) {
+            struct rlimit most;
+            if (!getrlimit(RLIMIT_NOFILE, &most)) {
+                most.rlim_cur = most.rlim_max;
+                setrlimit(RLIMIT_NOFILE, &most);
+            }
+            if (setgid(1000) || setuid(1000))
+                _exit(3);
+            while (holds[h].count < 400) {
+                if (open(path, O_RDONLY) < 0) {
+                    holds[h].error = errno;
+                    break;
+                }
+                holds[h].count++;
+            }
+            holds[h].ready = 1;
+            pause();
+            _exit(0);
+        }
+        for (int i = 0; i < 400 && !holds[h].ready; i++)
+            nap(50);
+    }
+    int user_total = holds[0].count + holds[1].count + holds[2].count, refused = 0;
+    for (int h = 0; h < 3; h++)
+        refused |= holds[h].error;
+    fd = open(path, O_RDONLY);
+    int root_error = fd < 0 ? errno : 0;
+    if (fd >= 0)
+        close(fd);
+    for (int h = 0; h < 3; h++) {
+        kill(holders[h], SIGKILL);
+        waitpid(holders[h], NULL, 0);
+    }
+    printf("INFO an unprivileged user held %d handles and was refused with errno %d; root's open "
+           "then gave errno %d\n",
+           user_total, refused, root_error);
+    verdict(refused == EMFILE && !root_error,
+            "a user who exhausts the open-file limit gets EMFILE and root can still open");
 
     kill(server, SIGTERM);
     int status;

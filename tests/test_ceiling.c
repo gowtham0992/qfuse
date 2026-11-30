@@ -339,20 +339,28 @@ int main(void)
         low[2] = high[2] = -1, callbacks[2] = reads[2] = 0;
 
     int64_t median[PHASES];
-    int complete[PHASES];
+    int complete[PHASES], late[PHASES], turns[PHASES];
     printf("INFO one 1 kHz loop at priority %d on CPU 0, sharing it with a filesystem whose "
            "callbacks use the processor for a priority-%d client; %s timers; lateness in "
            "microseconds\n",
            LOOP_PRIORITY, CLIENT_PRIORITY, atomic_load(&fine_timers) ? "high-resolution" : "1 ms tick");
-    printf("INFO %-32s %9s %9s %9s %7s\n", "phase", "median", "99th", "max", "turns");
+    printf("INFO %-32s %9s %9s %9s %7s %9s\n", "phase", "median", "99th", "max", "turns",
+           ">1 ms late");
     for (int p = 0; p < PHASES; p++) {
         int n = atomic_load(&counts[p]);
         complete[p] = n >= PHASE_MS * 9 / 10;
         CHECK(n > 0);
         qsort(samples[p], (size_t)n, sizeof(int64_t), compare);
         median[p] = samples[p][n / 2];
-        printf("INFO %-32s %9lld %9lld %9lld %7d\n", names[p], (long long)(median[p] / 1000),
-               (long long)(samples[p][n * 99 / 100] / 1000), (long long)(samples[p][n - 1] / 1000), n);
+        /* A turn more than a period late had its own slot taken by catching
+         * up; counting turns alone cannot show it. */
+        turns[p] = n;
+        late[p] = 0;
+        for (int i = 0; i < n; i++)
+            late[p] += samples[p][i] > PERIOD_NS;
+        printf("INFO %-32s %9lld %9lld %9lld %7d %9d\n", names[p], (long long)(median[p] / 1000),
+               (long long)(samples[p][n * 99 / 100] / 1000), (long long)(samples[p][n - 1] / 1000), n,
+               late[p]);
     }
     printf("INFO without a ceiling: %lu reads, %lu callbacks at priority %d to %d\n", reads[0],
            callbacks[0], low[0], high[0]);
@@ -371,8 +379,10 @@ int main(void)
     int capped = reads[1] > 50 && low[1] == CEILING && high[1] == CEILING;
     printf("%s with QFUSE_MAX_PRIORITY=%d the priority-%d client's callbacks run at %d\n",
            capped ? "PASS" : "FAIL", CEILING, CLIENT_PRIORITY, CEILING);
-    int steady = capped && complete[2] && median[2] <= median[0] + 500000;
-    printf("%s with the ceiling the priority-%d loop keeps its timing and misses no turn\n",
+    int steady = capped && complete[2] && median[2] <= median[0] + 500000 &&
+                 late[2] <= late[0] + turns[2] / 100;
+    printf("%s with the ceiling the priority-%d loop keeps its quiet timing: median within 0.5 ms, "
+           "and turns over 1 ms late within 1%% of the quiet phase's\n",
            steady ? "PASS" : "FAIL", LOOP_PRIORITY);
     int floor = callbacks_after > callbacks[1] + 20 && low_after == 10 && high_after == CEILING;
     printf("%s a priority-10 client's callbacks still run at 10: the ceiling does not raise "

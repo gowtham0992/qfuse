@@ -14,3 +14,17 @@ Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
 Stopped /data/qfuse-bind.mKcVFY/view
 PASS native bindfs: write-through, symlink/read, persistence, permission transformation, use_ino and remount
 exit=0
+
+
+Both architectures, current library (2026-11-29)
+================================================
+bindfs 1.18.4 rebuilt with make bindfs against the round-four library, deployed and run
+with test-bindfs on each QNX 8.0 guest. The run above was x86_64 only.
+
+## aarch64le
+PASS native bindfs: write-through, symlink/read, persistence, permission transformation, use_ino and remount
+exit status 0
+
+## x86_64
+PASS native bindfs: write-through, symlink/read, persistence, permission transformation, use_ino and remount
+exit status 0

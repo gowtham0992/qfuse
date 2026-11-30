@@ -319,6 +319,15 @@ int main(void)
     printf("INFO turns completed by the priority-60 loop in each %d ms phase: %d, %d, %d, %d\n",
            PHASE_MS, atomic_load(&counts[0][0]), atomic_load(&counts[0][1]),
            atomic_load(&counts[0][2]), atomic_load(&counts[0][3]));
+    /* Turns that caught up after missing their own slot. */
+    int late[PHASES];
+    for (int p = 0; p < PHASES; p++) {
+        late[p] = 0;
+        for (int i = 0; i < atomic_load(&counts[0][p]); i++)
+            late[p] += samples[0][p][i] > PERIOD_NS;
+    }
+    printf("INFO priority-60 turns more than 1 ms late in each phase: %d, %d, %d, %d\n", late[0],
+           late[1], late[2], late[3]);
     printf("INFO filesystem reads completed: %lu while busy, %lu while one callback was stalled; "
            "%lu callbacks ran at priority %d to %d\n",
            busy, stalled, callbacks, low, high);

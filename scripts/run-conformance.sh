@@ -8,7 +8,7 @@ mode=${1:---local}
 case "$mode" in
  --local|--full)
   bash scripts/target-exec.sh '/data/qfuse/test-mount-identity'
-  bash scripts/target-exec.sh '/data/qfuse/test-abi && /data/qfuse/test-core && /data/qfuse/test-mutation-core && /data/qfuse/test-path-gate'
+  bash scripts/target-exec.sh '/data/qfuse/test-abi && /data/qfuse/test-abi-30 && /data/qfuse/test-abi-32 && /data/qfuse/test-abi-312 && /data/qfuse/test-core && /data/qfuse/test-mutation-core && /data/qfuse/test-path-gate'
   bash scripts/target-exec.sh 'QFUSE_SERVER_BINARY=/data/qfuse/qfuse-hello QFUSE_CONTEXT_BINARY=/data/qfuse/qfuse-context /data/qfuse/test-mount'
   bash scripts/target-exec.sh 'QFUSE_CONTEXT_BINARY=/data/qfuse/qfuse-context QFUSE_CONTEXT_LIFECYCLE=1 /data/qfuse/test-mount --security-only'
   bash scripts/target-exec.sh '/data/qfuse/test-stall && /data/qfuse/test-stall --timer && /data/qfuse/test-stall --exit && /data/qfuse/test-stall --close-stall'

@@ -109,7 +109,7 @@ int main(int argc, char **argv)
         .release=release_file, .opendir=open_dir, .readdir=read_dir, .releasedir=release_dir, .destroy=destroy};
     if (getenv("QFUSE_CONTEXT_LIFECYCLE")) {
         transport_ready = 0;
-        char *options[] = {"context", "-o", "ro,subtype=qfuse-test,fsname=context", NULL};
+        char *options[] = {"context", "-o", "ro,allow_other,subtype=qfuse-test,fsname=context", NULL};
         struct fuse_args args = FUSE_ARGS_INIT(3, options);
         struct fuse *f = fuse_new(&args, &ops, sizeof(ops), &token);
         if (!f || fuse_set_signal_handlers(fuse_get_session(f))) return 45;

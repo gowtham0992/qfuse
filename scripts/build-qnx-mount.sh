@@ -51,6 +51,9 @@ qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -
 qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra -Werror tests/test_modes.c -o build/qnx/test-modes
 
 qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra -Werror -I.cache/libfuse/include -Ibuild/qnx tests/test_abi.c -Lbuild/qnx -lfuse3 -o build/qnx/test-abi
+for version in 30 32 312; do
+    qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -DFUSE_USE_VERSION=$version -g -O1 -Wall -Wextra -Werror -I.cache/libfuse/include -Ibuild/qnx tests/test_abi_versions.c -Lbuild/qnx -lfuse3 -o build/qnx/test-abi-$version
+done
 
 qcc -V"$QFUSE_CC_VARIANT" -std=c11 -D_QNX_SOURCE -D_FILE_OFFSET_BITS=64 -g -O1 -Wall -Wextra -Werror tests/test_mount_identity.c -o build/qnx/test-mount-identity
 

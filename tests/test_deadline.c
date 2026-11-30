@@ -15,6 +15,11 @@
  * priority 20 on every CPU, which outrank the filesystem's own priority 10,
  * the priority-40 read() still gets ETIMEDOUT in the same window.
  *
+ * With a priority ceiling the deadline must hold whether the request arrived
+ * before or during load above the ceiling. And a mount told to stop while a
+ * callback is stuck must leave the namespace at once, so that a new lookup
+ * does not wait on a server that is only draining.
+ *
  * The filesystem is busy_fs.c: reads of /stall*, getattr of /stallattr* and
  * open of /stallopen* block until the test ends. Each probe is a separate
  * process doing one plain POSIX call, with no timeout and no signal handler.
@@ -48,7 +53,7 @@ struct probe {
     int64_t elapsed_ms;
 };
 static struct probe *probes;
-static pid_t server, children[16];
+static pid_t server, children[24];
 static int child_count, launched;
 #define CHECK(x)                                                                                   \
     do {                                                                                           \
@@ -253,7 +258,7 @@ int main(void)
     atexit(cleanup);
     signal(SIGALRM, timeout_test);
     alarm(120);
-    probes = mmap(NULL, 16 * sizeof(*probes), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+    probes = mmap(NULL, 24 * sizeof(*probes), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
     CHECK(probes != MAP_FAILED);
     CHECK((!mkdir(MOUNT, 0700) || errno == EEXIST) && (!mkdir(STATE, 0700) || errno == EEXIST));
     setenv("QFUSE_STATE_DIR", STATE, 1);
@@ -324,8 +329,8 @@ int main(void)
     /* A deadline with a priority ceiling. The filesystem's work is capped at
      * 20, but the deadline is the client's: a priority-40 read() stuck in a
      * callback must still get ETIMEDOUT while priority-25 threads keep every
-     * CPU busy, above the ceiling. The read is received before the load
-     * starts, so this is about the answer, not the receive. */
+     * CPU busy, above the ceiling: once when the read is received before the
+     * load starts, once when the load is already running as it is sent. */
     server_ceiling = "20";
     start_server("30:400");
     wait_mounted();
@@ -339,11 +344,40 @@ int main(void)
     int ceiling_ok = probes[8].done && probes[8].result == -1 && probes[8].error == ETIMEDOUT &&
                      ceiling_ms >= 400 && ceiling_ms <= 400 + LATEST_MS;
     CHECK(waitpid(load, NULL, 0) == load);
+    load = hog(25, 2 * STILL_WAITING_MS + 400);
+    nap(100);
+    /* One call, sent while the load runs: a stat() whose getattr stalls. A
+     * read would need an open first, and that open would meet the deadline
+     * itself before the read was timed. */
+    probe(9, STAT, 40, "stallattr-ceiling-loaded");
+    nap(STILL_WAITING_MS + 400);
+    report("same, load already running when stat() is sent", 9);
+    int64_t loaded_ms = probes[9].elapsed_ms;
+    int loaded_ok = probes[9].done && probes[9].result == -1 && probes[9].error == ETIMEDOUT &&
+                    loaded_ms >= 400 && loaded_ms <= 400 + LATEST_MS;
+    CHECK(waitpid(load, NULL, 0) == load);
     CHECK(!sched_setscheduler(0, SCHED_RR, &back));
     end_children();
     end_server();
     wait_gone();
     server_ceiling = NULL;
+
+    /* Stop with a callback stuck: SIGTERM, then a new lookup on the mount.
+     * The name must be gone, so the lookup reaches the directory underneath
+     * (ENOENT) instead of waiting for a server that no longer receives. */
+    start_server(NULL);
+    wait_mounted();
+    probe(10, READ, 40, "stall-stopping");
+    nap(200);
+    CHECK(!kill(server, SIGTERM));
+    nap(300);
+    probe(11, STAT, 40, "seen");
+    nap(STILL_WAITING_MS);
+    report("after SIGTERM with a stuck callback, stat()", 11);
+    int left = probes[11].done && probes[11].result == -1 && probes[11].error == ENOENT;
+    end_children();
+    end_server();
+    wait_gone();
 
     /* The same deadline through the launcher. */
     int started = launcher("start");
@@ -381,8 +415,12 @@ int main(void)
     printf("%s with --max-priority 20 the deadline still holds while priority-25 threads keep every "
            "CPU busy\n",
            ceiling_ok ? "PASS" : "FAIL");
+    printf("%s and while the load is already running when the request is sent\n",
+           loaded_ok ? "PASS" : "FAIL");
+    printf("%s a mount stopped while a callback is stuck leaves the namespace at once\n",
+           left ? "PASS" : "FAIL");
     alarm(0);
-    return control && timed_out(1) && timed_out(2) && timed_out(3) && timed_out(5) && timed_out(7) && ceiling_ok && low_waits &&
+    return control && timed_out(1) && timed_out(2) && timed_out(3) && timed_out(5) && timed_out(7) && ceiling_ok && loaded_ok && left && low_waits &&
                    alive && through
                ? 0
                : 1;

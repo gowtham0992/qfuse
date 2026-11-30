@@ -525,6 +525,16 @@ int qf_fsync(struct qf_request *r, const char *p, int data, struct fuse_file_inf
     struct fuse_file_info call;
     CALL_CHANGING(r, r->session->ops.fsync(p, data, fi_copy(&call, fi)));
 }
+int qf_fsyncdir(struct qf_request *r, const char *p, int data, struct fuse_file_info *fi)
+{
+    int e = validate(r, p);
+    if (e)
+        return e;
+    if (!r->session->ops.fsyncdir)
+        return 0;
+    struct fuse_file_info call;
+    CALL_CHANGING(r, r->session->ops.fsyncdir(p, data, fi ? fi_copy(&call, fi) : NULL));
+}
 int qf_flush(struct qf_request *r, const char *p, struct fuse_file_info *fi)
 {
     int e = validate(r, p);

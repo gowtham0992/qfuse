@@ -39,6 +39,8 @@ static struct entry entries[ENTRIES];
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct fuse_conn_info seen;
 static unsigned plus_asked, plain_asked, creates, mknods, truncates;
+/* fsync with datasync set, without, and fsyncdir calls. */
+static unsigned data_syncs, full_syncs, directory_syncs;
 static char renamed_to[200] = "-";
 static int small_transfers;
 static size_t largest_read, largest_write;
@@ -231,10 +233,12 @@ static int read_file(const char *path, char *out, size_t size, off_t offset,
                                 "proto_major=%u\nproto_minor=%u\nmax_write=%u\nmax_read=%u\n"
                                 "capable=%u\nreaddir_plus_asked=%u\nreaddir_plain_asked=%u\n"
                                 "largest_read=%zu\nlargest_write=%zu\nmknods=%u\n"
-                                "create_flags_at_open=%u\ntruncates=%u\nrenamed_to=%s\n",
+                                "create_flags_at_open=%u\ntruncates=%u\nrenamed_to=%s\n"
+                                "data_syncs=%u\nfull_syncs=%u\ndirectory_syncs=%u\n",
                                 seen.proto_major, seen.proto_minor, seen.max_write, seen.max_read,
                                 seen.capable, plus_asked, plain_asked, largest_read,
-                                largest_write, mknods, creates, truncates, renamed_to);
+                                largest_write, mknods, creates, truncates, renamed_to, data_syncs,
+                                full_syncs, directory_syncs);
         from = text;
     } else if (fi->fh == GENERATED_FH) {
         static char generated[GENERATED_BYTES];
@@ -288,6 +292,28 @@ static int truncate_file(const char *path, off_t size, struct fuse_file_info *fi
     }
     pthread_mutex_unlock(&lock);
     return e ? 0 : -ENOENT;
+}
+static int sync_file(const char *path, int datasync, struct fuse_file_info *fi)
+{
+    (void)path;
+    (void)fi;
+    pthread_mutex_lock(&lock);
+    if (datasync)
+        data_syncs++;
+    else
+        full_syncs++;
+    pthread_mutex_unlock(&lock);
+    return 0;
+}
+static int sync_directory(const char *path, int datasync, struct fuse_file_info *fi)
+{
+    (void)path;
+    (void)datasync;
+    (void)fi;
+    pthread_mutex_lock(&lock);
+    directory_syncs++;
+    pthread_mutex_unlock(&lock);
+    return 0;
 }
 static int remove_entry(const char *path, int directory)
 {
@@ -345,7 +371,9 @@ int main(int argc, char **argv)
                                   .truncate = truncate_file,
                                   .unlink = remove_file,
                                   .rmdir = remove_directory,
-                                  .rename = rename_file};
+                                  .rename = rename_file,
+                                  .fsync = sync_file,
+                                  .fsyncdir = sync_directory};
     if (getenv("QFUSE_COMPAT_CREATE"))
         ops.create = create_file;
     small_transfers = getenv("QFUSE_COMPAT_INIT") != NULL;

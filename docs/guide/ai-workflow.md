@@ -37,6 +37,8 @@ it mattered, on the target or on Linux:
 | --- | --- | --- | --- |
 | 1 | 5 | 4 | 5 |
 | 2 | 10 code findings and 6 tutorial snags | 0 | 6 |
+| 3 | 10 code, package and test findings and 6 wording fixes | 1, plus 1 kept by design and documented | 2 |
+| 4 | 12 code and package findings (9 with a failing-before test, 3 checked by reading), 2 tests that claimed more than they showed, and 7 wording fixes | 2 | 1, and 1 detail that did not reproduce |
 
 Examples of each kind:
 
@@ -46,6 +48,9 @@ Examples of each kind:
 - **Same as Linux:** removing an open file through a different-case name on
   exFAT aborts the driver. It was run on real Linux FUSE and aborts there too
   ([linux-case-variant.txt](../proof/linux-case-variant.txt)).
+- **Real, from round four:** a mount stopped while one callback was stuck
+  kept its name in the namespace with nobody receiving, so every new lookup
+  hung; a test now shows `ENOENT` after 1 ms where v0.9.1 waited.
 - **Wrong:** "internal mutexes lack priority inheritance" (it is the QNX 8.0
   default); "shorten the tick with `ClockPeriod()`" (QNX 8.0 does not allow
   it); "`direct_io` files of size 0 cannot be read" (they can, and a test

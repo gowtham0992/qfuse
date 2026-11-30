@@ -81,6 +81,7 @@ int qf_utimens(struct qf_request *, const char *, const struct timespec[2],
                struct fuse_file_info *);
 int qf_statfs(struct qf_request *, const char *, struct statvfs *);
 int qf_fsync(struct qf_request *, const char *, int, struct fuse_file_info *);
+int qf_fsyncdir(struct qf_request *, const char *, int, struct fuse_file_info *);
 int qf_flush(struct qf_request *, const char *, struct fuse_file_info *);
 
 #endif

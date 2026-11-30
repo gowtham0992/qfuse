@@ -304,6 +304,29 @@ int main(void)
         printf("INFO rmdir right after close and unlink failed with errno %d\n", error);
     verdict(gone && removed, "rmdir: a directory can be removed right after the file in it was "
                              "closed and unlinked, with its release still queued");
+
+    fd = open(MOUNT "/synced", O_CREAT | O_EXCL | O_WRONLY, 0644);
+    CHECK(fd >= 0 && write(fd, "data", 4) == 4);
+    long data_before = reported("data_syncs"), full_before = reported("full_syncs");
+    int data_ok = !fdatasync(fd);
+    long data_after = reported("data_syncs"), full_mid = reported("full_syncs");
+    int full_ok = !fsync(fd);
+    long full_after = reported("full_syncs");
+    CHECK(!close(fd));
+    int directory = open(MOUNT, O_RDONLY);
+    CHECK(directory >= 0);
+    long dir_before = reported("directory_syncs");
+    int dir_ok = !fsync(directory);
+    long dir_after = reported("directory_syncs");
+    CHECK(!close(directory));
+    printf("INFO fdatasync: %ld datasync call(s), %ld full; fsync: %ld full; fsync of the root "
+           "directory: %ld fsyncdir call(s)\n",
+           data_after - data_before, full_mid - full_before, full_after - full_mid,
+           dir_after - dir_before);
+    verdict(data_ok && full_ok && dir_ok && data_after - data_before == 1 &&
+                full_mid == full_before && full_after - full_mid == 1 && dir_after - dir_before == 1,
+            "fdatasync reaches fsync with datasync set, fsync without it, and fsync of a "
+            "directory reaches fsyncdir, as in libfuse");
     alarm(0);
     return failures ? 1 : 0;
 }

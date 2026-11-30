@@ -8,6 +8,11 @@
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <signal.h>
+static void give_up(int n)
+{
+    (void)n;
+}
 int main(int argc, char **argv)
 {
     int force = argc == 3 && (!strcmp(argv[1], "-f") || !strcmp(argv[1], "--force"));
@@ -21,9 +26,21 @@ int main(int argc, char **argv)
         fprintf(stderr, "qfuse-unmount: root is required\n");
         return 1;
     }
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    /* Identify the mount with an open that asks for no access, as stat()
+     * does (QNX sends access mode 3 as no access). QFuse gives such an open no
+     * filesystem handle, so neither the handle limit nor a filesystem's open
+     * callback stands in the way. The alarm bounds the wait if the filesystem
+     * is stuck answering the lookup. */
+    signal(SIGALRM, give_up);
+    alarm(5);
+    int fd = open(path, O_ACCMODE | O_CLOEXEC);
     if (fd < 0) {
+        int e = errno;
+        alarm(0);
         perror("qfuse-unmount");
+        if (e == EINTR || e == EAGAIN)
+            fprintf(stderr, "qfuse-unmount: the mount did not answer; if its filesystem is "
+                            "stuck, qfuse-mount stop --force ends it\n");
         return 1;
     }
     if (getenv("QFUSE_TRACE")) {
@@ -34,6 +51,7 @@ int main(int argc, char **argv)
     struct qfuse_mount_info info = {0};
     int status = devctl(fd, QFUSE_CONTROL_GET_INFO, &info, sizeof(info), NULL);
     close(fd);
+    alarm(0);
     if (status || info.magic != QFUSE_CONTROL_MAGIC || info.version != 1 ||
         !memchr(info.mountpoint, 0, sizeof(info.mountpoint)) || strcmp(info.mountpoint, path)) {
         fprintf(stderr,

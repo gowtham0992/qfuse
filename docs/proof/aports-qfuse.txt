@@ -237,3 +237,74 @@ v0.9.1 was then tagged at that commit (33814ac). GitHub's v0.9.1 tarball,
 sha512 35ac5a55830ee3314667c297e0c43701..., has the same files as the tarball built
 above except this proof section, which records the build itself. The recipe
 now names v0.9.1 with that checksum.
+
+7. Round-four package fixes, on both self-hosted systems (2026-11-29)
+---------------------------------------------------------------------
+Each system builds the recipes, removes glib, installs only the runtime
+packages (qfuse and sshfs), then mounts a folder served by its own sshd with
+qfuse-mount sshfs (a throwaway key made on the VM; glib is added by hand
+first, so the launcher is checked on its own). "Old" is the recipes and
+library as committed for v0.9.1; "new" is the fixed recipes (sshfs depends on
+glib) and library (qfuse-mount sshfs also finds the packaged sshfs), built as
+0.9.2 from a tarball of the public export of the fixing commit.
+
+## old-x86_64
+== x86_64, qfuse 0.9.1: x86pc
+qfuse abuild exit 0
+sshfs abuild exit 0
+glib before install: absent
+OK: 639 MiB in 133 packages
+glib after install: absent
+sshfs-3.7.7-r0 depends on:
+openssh
+qfuse
+ldd:FATAL: Could not load library libglib-2.0.so.0
+glib added by hand for the mount check
+Starting background filesystem at /data/sm4...
+qfuse-mount: filesystem exited; see /data/qfuse/run/f7e5ab6d70dae309.log
+qfuse-mount sshfs exit 1
+cat: can't open '/data/sm4/hello.txt': No such file or directory
+qfuse-mount: no valid managed mount: No such file or directory
+
+## new-x86_64
+== x86_64, qfuse 0.9.2: x86pc
+qfuse abuild exit 0
+sshfs abuild exit 0
+glib before install: absent
+OK: 644 MiB in 136 packages
+glib after install: installed
+sshfs-3.7.7-r0 depends on:
+openssh
+qfuse
+glib
+SSHFS version 3.7.7
+glib added by hand for the mount check
+Starting background filesystem at /data/sm4...
+/data/sm4: ready (pid 48492561)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+qfuse-mount sshfs exit 0
+hello from the share
+hello.txt
+Stopped /data/sm4
+
+## new-aarch64
+== aarch64, qfuse 0.9.2: QEMU_virt
+qfuse abuild exit 0
+sshfs abuild exit 0
+glib before install: installed
+OK: 643 MiB in 133 packages
+glib after install: installed
+sshfs-3.7.7-r0 depends on:
+openssh
+qfuse
+glib
+SSHFS version 3.7.7
+glib added by hand for the mount check
+Starting background filesystem at /data/sm4...
+/data/sm4: ready (pid 20639760)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+qfuse-mount sshfs exit 0
+hello from the share
+hello.txt
+Stopped /data/sm4
+

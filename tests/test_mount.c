@@ -52,8 +52,8 @@ static void start_server(int context_fixture)
     if (server_pid == 0) {
         const char *binary = getenv(context_fixture ? "QFUSE_CONTEXT_BINARY" : "QFUSE_SERVER_BINARY");
         if (context_fixture)
-            execl(binary ? binary : "/usr/bin/qfuse-context", "qfuse-context", "-f", "/qfuse-context", NULL);
-        else execl(binary ? binary : "/usr/bin/qfuse-hello", "qfuse-hello", "-f", "--name=greeting", "--contents=QNX callback!", "/qfuse-hello", NULL);
+            execl(binary ? binary : "/usr/bin/qfuse-context", "qfuse-context", "-f", "-o", "allow_other", "/qfuse-context", NULL);
+        else execl(binary ? binary : "/usr/bin/qfuse-hello", "qfuse-hello", "-f", "-o", "allow_other", "--name=greeting", "--contents=QNX callback!", "/qfuse-hello", NULL);
         _exit(127);
     }
     for (int i = 0; i < 100; i++) {

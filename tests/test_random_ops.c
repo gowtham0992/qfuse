@@ -832,7 +832,7 @@ static void start_server(void)
             dup2(trace, STDERR_FILENO);
         }
         execl(faulty ? "/data/qfuse/qfuse-faulty" : "/data/qfuse/qfuse-passthrough", "passthrough",
-              "-f", MOUNT, NULL);
+              "-f", "-o", "allow_other", MOUNT, NULL);
         _exit(127);
     }
     for (int i = 0; i < 100; i++) {

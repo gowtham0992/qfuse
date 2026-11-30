@@ -13,7 +13,9 @@ and `lib/fuse_log.c` (LGPL 2.1) next to QFuse's MIT code, and is installed with
 libfuse's LGPL headers. A program linked statically against it, as every
 filesystem here is, is covered by LGPL 2.1 section 6 when distributed: the
 recipient must be able to relink it against a modified library (by getting the
-program's object files or source) and must get the licence text and notice.
+program's object files or source), the terms must permit modifying the program
+for the recipient's own use and reverse engineering to debug such changes, and
+the recipient must get the licence text and notice.
 The `apk` packages install `libfuse-LGPL2.txt` and QFuse's MIT notice for this
 reason.
 The fetch script obtains `LICENSE`, `LGPL2.txt`, and `GPL2.txt` alongside the

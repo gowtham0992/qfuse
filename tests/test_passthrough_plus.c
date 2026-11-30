@@ -41,10 +41,10 @@ static void launch(int plus)
     if (!server) {
         if (plus==1 || plus==3) {
             setenv(plus==1 ? "QFUSE_DIR_STAT_FULL" : "QFUSE_DIR_STAT_NULL", "1", 1);
-            execl("/data/qfuse/qfuse-inflight","inflight","-f","/qfuse-plus",NULL);
+            execl("/data/qfuse/qfuse-inflight","inflight","-f", "-o", "allow_other","/qfuse-plus",NULL);
         }
-        if (plus==2) execl("/data/qfuse/qfuse-passthrough","passthrough","-f","--plus","/qfuse-plus",NULL);
-        else execl("/data/qfuse/qfuse-passthrough","passthrough","-f","/qfuse-plus",NULL);
+        if (plus==2) execl("/data/qfuse/qfuse-passthrough","passthrough","-f", "-o", "allow_other","--plus","/qfuse-plus",NULL);
+        else execl("/data/qfuse/qfuse-passthrough","passthrough","-f", "-o", "allow_other","/qfuse-plus",NULL);
         _exit(127);
     }
     struct stat st;

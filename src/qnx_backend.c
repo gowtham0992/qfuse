@@ -87,6 +87,10 @@ struct fuse {
     _Atomic int running;
     pthread_t loop_thread;
     int readonly, requested_ino;
+    /* Without allow_other only the user that mounted it, and root, may use the
+     * mount, as on Linux. */
+    int allow_other;
+    uid_t mounter;
     uint64_t attr_ttl_ns;
 };
 static struct {
@@ -137,7 +141,9 @@ static void stop_release_worker(pthread_t);
 static int request(resmgr_context_t *ctp, int flags, struct qf_request *r,
                    struct _client_info **info)
 {
-    int result = iofunc_client_info_ext(ctp, flags, info, 0);
+    /* With the supplementary groups, so that permission checks and group
+     * membership match the native filesystem's. */
+    int result = iofunc_client_info_ext(ctp, flags, info, IOFUNC_CLIENTINFO_GETGROUPS);
     if (result != EOK)
         return result;
     struct qf_identity who = {(*info)->cred.euid, (*info)->cred.egid, (*info)->pid, 0};
@@ -312,12 +318,15 @@ static void free_ocb_actual(iofunc_ocb_t *base)
     struct node *n = f->node;
     if (n->hidden && !n->opens && n->physical_ocbs == 1) {
         int result = qf_unlink(&f->opener, n->path);
-        if (!result) {
-            n->hidden = 0;
-            n->retired = 1;
-            server.hidden_count--;
-        } else
-            fprintf(stderr, "QFuse: deferred backing cleanup failed (%d)\n", -result);
+        if (result)
+            qf_log(SLOG2_WARNING, "%s: removing %s, hidden while open, failed (errno %d); it is "
+                   "left in the filesystem",
+                   server.owner->mountpoint, n->path, -result);
+        /* Retired either way: a node kept for a name that failed to go would
+         * count against the node limit for ever. */
+        n->hidden = 0;
+        n->retired = 1;
+        server.hidden_count--;
     }
     n->physical_ocbs--;
     server.physical_ocbs--;
@@ -531,6 +540,14 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
         }
         created = 1;
         error = creation_owner(&r, path, &created_fi, info);
+        /* In a set-group-ID directory the file takes the directory's group; a
+         * caller outside that group does not get the set-group-ID bit, as with
+         * chmod. */
+        if (!error && (wanted & S_ISGID) && info->cred.euid != 0) {
+            struct stat made;
+            if (qf_getattr(&r, path, &made, &created_fi) < 0 || !caller_in_group(info, made.st_gid))
+                wanted &= ~S_ISGID;
+        }
         if (!error && (wanted & 07000)) {
             result = qf_chmod(&r, path, wanted, &created_fi);
             /* A filesystem without chmod simply has no such bits. */
@@ -620,9 +637,13 @@ static int io_open(resmgr_context_t *ctp, io_open_t *msg, iofunc_attr_t *handle,
             abandon_created(&r, path, &created_fi);
         goto done;
     }
-    struct open_file *f = (struct open_file *)allocate_ocb(ctp, &n->attr);
+    struct open_file *f = NULL;
+    if (info->cred.euid != 0 && server.physical_ocbs >= OCB_LIMIT - OCB_ROOT_RESERVE)
+        errno = EMFILE;
+    else
+        f = (struct open_file *)allocate_ocb(ctp, &n->attr);
     if (!f) {
-        error = ENOMEM;
+        error = errno == EMFILE ? EMFILE : ENOMEM;
         if (created)
             abandon_created(&r, path, &created_fi);
         goto done;
@@ -1237,7 +1258,7 @@ struct fuse *fuse_new_31(struct fuse_args *args, const struct fuse_operations *o
         return NULL;
     }
     struct parsed_options {
-        int mode, permissions, foreground, single, use_ino, allow_other;
+        int mode, permissions, foreground, single, use_ino, allow_other, allow_root;
         double attr, entry, negative;
         char *name, *subtype;
     } parsed = {.mode = -1, .attr = -1, .entry = -1};
@@ -1247,6 +1268,7 @@ struct fuse *fuse_new_31(struct fuse_args *args, const struct fuse_operations *o
         {"default_permissions", offsetof(struct parsed_options, permissions), 1},
         {"use_ino", offsetof(struct parsed_options, use_ino), 1},
         {"allow_other", offsetof(struct parsed_options, allow_other), 1},
+        {"allow_root", offsetof(struct parsed_options, allow_root), 1},
         {"attr_timeout=%lf", offsetof(struct parsed_options, attr), 0},
         {"entry_timeout=%lf", offsetof(struct parsed_options, entry), 0},
         {"negative_timeout=%lf", offsetof(struct parsed_options, negative), 0},
@@ -1293,6 +1315,8 @@ struct fuse *fuse_new_31(struct fuse_args *args, const struct fuse_operations *o
     atomic_init(&f->session.interrupted, 0);
     f->ops_size = size;
     f->requested_ino = parsed.use_ino;
+    f->allow_other = parsed.allow_other;
+    f->mounter = geteuid();
     f->attr_ttl_ns = timeout > 0 ? (uint64_t)(timeout * 1e9) : 0;
     f->data = data;
     f->session.owner = f;
@@ -1662,6 +1686,55 @@ int fuse_loop_mt_31(struct fuse *f, int clone_fd)
         return -ENOTSUP;
     }
     return run_loop(f, 4);
+}
+/* The other versions libfuse 3.16 exports, so a filesystem written for any
+ * FUSE_USE_VERSION from 30 to 316 links. QFuse sizes its own thread pool, so
+ * the thread counts in a loop configuration are accepted and not used. */
+struct fuse *fuse_new_30(struct fuse_args *args, const struct fuse_operations *ops, size_t size,
+                         void *data)
+{
+    return fuse_new_31(args, ops, size, data);
+}
+int fuse_loop_mt_32(struct fuse *f, struct fuse_loop_config *config)
+{
+    return fuse_loop_mt_31(f, config ? config->clone_fd : 0);
+}
+int fuse_loop_mt_312(struct fuse *f, struct fuse_loop_config *config)
+{
+    return fuse_loop_mt_32(f, config);
+}
+struct fuse_loop_config *fuse_loop_cfg_create(void)
+{
+    struct fuse_loop_config *config = calloc(1, sizeof(*config));
+    if (config)
+        config->max_idle_threads = 10;
+    return config;
+}
+void fuse_loop_cfg_destroy(struct fuse_loop_config *config)
+{
+    free(config);
+}
+void fuse_loop_cfg_set_idle_threads(struct fuse_loop_config *config, unsigned int value)
+{
+    if (config)
+        config->max_idle_threads = value;
+}
+void fuse_loop_cfg_set_max_threads(struct fuse_loop_config *config, unsigned int value)
+{
+    (void)config;
+    (void)value;
+}
+void fuse_loop_cfg_set_clone_fd(struct fuse_loop_config *config, unsigned int value)
+{
+    if (config)
+        config->clone_fd = (int)value;
+}
+void fuse_loop_cfg_convert(struct fuse_loop_config *config, struct fuse_loop_config_v1 *v1)
+{
+    if (config && v1) {
+        config->clone_fd = ((struct fuse_loop_config *)v1)->clone_fd;
+        config->max_idle_threads = ((struct fuse_loop_config *)v1)->max_idle_threads;
+    }
 }
 int fuse_daemonize(int foreground)
 {

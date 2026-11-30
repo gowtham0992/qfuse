@@ -15,6 +15,13 @@ The convenience command defaults to read-only access. Add `--rw` only when you
 intend remote writes and the SFTP server permits them. It uses the verified
 SSHFS directory-cache/readahead settings.
 
+As on Linux, a mount is for the user that mounted it, here root, unless it is
+shared. For `qfuse-mount sshfs` add `--allow-other`; for any other filesystem
+pass `-o allow_other` in its command. Without it, other users get `EACCES` at
+the mount. Sharing an SSHFS or s3fs mount hands every local user the remote
+session root opened, limited only by the remote files' permissions as they
+appear on QNX, so share one only when that is what you want.
+
 For another compatible foreground filesystem:
 
 ```sh
@@ -45,6 +52,14 @@ callbacks do not drain. It waits for process disappearance before reporting a
 forced stop. Forced termination can leave backing cleanup or writes incomplete.
 A changed instance is rejected rather than signalled using an unchecked PID.
 
+A filesystem told to stop while one of its callbacks is stuck leaves the
+namespace at once: new lookups reach the directory underneath, while the
+process waits for the stuck callback or for `--force`. `qfuse-unmount`
+identifies the mount without opening a filesystem handle, so the handle limit
+and the filesystem's open callback do not stand in its way; if the mount does
+not answer within five seconds it says so and suggests `qfuse-mount stop
+--force`.
+
 ## Keep a filesystem's work below your real-time threads
 
 QNX runs a resource manager's work at the priority of the client that asked
@@ -68,7 +83,9 @@ value from the environment variable `QFUSE_MAX_PRIORITY`.
 The cost falls on the high-priority client: its request is served at the
 ceiling, so it waits behind anything that runs above the ceiling. Give such a
 client a deadline (`TimerTimeout()`, or a signal) if it must not wait. The
-ceiling covers the callbacks that answer requests. The filesystem's own
+ceiling covers the callbacks that answer requests; QFuse's own code around
+them runs at the ceiling too, or up to the deadline's priority when a
+`--deadline` is set (see below). The filesystem's own
 background threads run at the priority the process was started with, lowered
 to the ceiling if that was higher.
 
@@ -104,11 +121,12 @@ no filesystem work, it only sends `ETIMEDOUT`, so a ceiling does not let
 threads between the ceiling and the client hold up the answer
 ([measured](../proof/deadline-ceiling.txt)).
 
-The deadline starts when a worker receives the request. With a ceiling the
-workers run at the ceiling, so while threads above it keep every CPU busy, a
-request that no worker has received yet waits for them, and that wait is not
-covered. A client that must not wait at all under such load still needs its
-own `TimerTimeout()`. The answer comes at the
+With both options, workers wait for requests at the deadline's priority, and
+QFuse's own handling of a request runs at the client's priority up to that
+level; only the filesystem's callbacks drop to the ceiling. So a request sent
+while threads above the ceiling already keep every CPU busy is still received
+and answered at its deadline, and third-party code still never runs above the
+ceiling ([measured](../proof/deadline-ceiling.txt)). The answer comes at the
 deadline or a few milliseconds after it, not before. It is a bound on waiting
 for this mount, not a hard-real-time guarantee.
 

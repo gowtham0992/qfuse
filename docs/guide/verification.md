@@ -700,9 +700,75 @@ monitor also handles clients whose own timeouts expire. [The runs](../proof/dead
    under the ceiling, so load between the ceiling and the client starved it;
    on the previous build this verdict fails on both guests. The monitor now
    follows the client above the ceiling: it does no filesystem work, it only
-   answers. What a ceiling still cannot cover is a request no worker has
-   received yet, since workers run at the ceiling
-   ([deadline-ceiling.txt](../proof/deadline-ceiling.txt)).
+   answers ([deadline-ceiling.txt](../proof/deadline-ceiling.txt)). That
+   run left one case open, a request sent while the load already runs;
+   item 9 closes it.
+
+9. With the same options, the load can also already be running when a
+   request is sent: a priority-40 `stat()` whose `getattr` stalls gets
+   `ETIMEDOUT` after 402 ms on both guests. Workers now wait for requests at
+   the deadline's priority, and QFuse's own handling of a request runs at the
+   client's priority up to that level; only the filesystem's callbacks drop to
+   the ceiling. On v0.9.1 the call is still waiting after 500 ms on both
+   guests: the deadline can only be answered once a request has reached a
+   callback or a wait, and at the ceiling it never got there.
+10. A filesystem sent `SIGTERM` while a callback is stuck must leave the
+    namespace at once. A new `stat()` on the mount gets `ENOENT` from the
+    directory underneath after 1 ms; on v0.9.1 it waits, because the name was
+    only detached after every worker, including the stuck one, had finished.
+    [Both runs](../proof/round4-fixes.txt).
+
+## Fourth review round
+
+Each item below has a check that fails on the v0.9.1 build and passes on the
+fixed one, on both guests ([round4-fixes.txt](../proof/round4-fixes.txt)).
+
+- **`allow_other`.** It was accepted and not used: every local user could use
+  a mount root had started, where Linux FUSE allows only the user that
+  mounted it. `test-modes` mounts a passthrough without the option: a second
+  user's `stat()` now gets `EACCES` (it succeeded on v0.9.1), root's works,
+  and a mount with the option still serves everyone. `qfuse-mount sshfs`
+  gained `--allow-other`.
+- **Set-group-ID on create.** A user outside a set-group-ID directory's group
+  creating a file with mode 06755 got `6755` through the mount; native QNX
+  gives `4755`. Now `4755` on both.
+- **Open-file limit.** An unprivileged user holding every handle also locked
+  root out (997 handles, then root's open refused). The last 64 of the 1,024
+  are now kept for root: the user is refused at 960 with `EMFILE`, and root
+  still opens.
+- **`fdatasync` and directories.** `fdatasync()` reached `fsync` with
+  datasync 0, and `fsync()` of a directory never reached `fsyncdir`. Now one
+  datasync call, one full call and one `fsyncdir` call, as in libfuse
+  (`test-compat`).
+- **Versioned symbols.** The installed `fuse.h` maps `fuse_new` and
+  `fuse_loop_mt` to `fuse_new_30`, `fuse_loop_mt_32` or `fuse_loop_mt_312`
+  depending on `FUSE_USE_VERSION`, and the library had none of them. A
+  program built for 30, 32 or 312 did not link; all three now link and run
+  (`test-abi-30`, `-32`, `-312`).
+- **The packages, on both self-hosted systems.** The `sshfs` package did not
+  depend on `glib`: installed on a system without it, `sshfs` could not load
+  `libglib-2.0.so.0`. And `qfuse-mount sshfs` looked only for `qfuse-sshfs`,
+  the SDK build's name, while the package installs `sshfs`, so the README's
+  command failed after `apk add`. With the fixed recipes `glib` comes in with
+  `sshfs`, and `qfuse-mount sshfs` mounts a folder served by the system's own
+  sshd and reads from it; with the v0.9.1 ones neither works
+  ([aports-qfuse.txt](../proof/aports-qfuse.txt), section 7).
+- **Three fixes checked by reading only**, without a failing test.
+  `qfuse-unmount` identifies a mount with an open that takes no filesystem
+  handle and bounds the wait, so it no longer depends on the handle limit or
+  on the filesystem's open callback; the regression's unmount checks pass
+  with it. A hidden
+  file whose removal fails no longer keeps its node for ever (showing it
+  needs a build with a small node limit), and `qfuse-mount stop` lets go of
+  the mount's lock before waiting for a supervisor that is about to restart,
+  instead of making it time out (the window is a few milliseconds).
+- **The ceiling test's timing claim.** It said the loop "misses no turn",
+  but a loop that falls behind catches up in a burst, so counting turns
+  cannot show a missed one. It now counts turns more than 1 ms late and
+  compares them with the quiet phase.
+
+The supplementary-group case added alongside passes on v0.9.1 too: QNX's
+permission checks already see those groups. It stays as a parity check.
 
 ## System log
 

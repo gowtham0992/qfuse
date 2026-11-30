@@ -90,7 +90,7 @@ int main(void)
         char n[32];
         snprintf(n, sizeof(n), "%d", p[1]);
         setenv("QFUSE_ADMIN_FD", n, 1);
-        execl("/data/qfuse/qfuse-hello", "hello", "-f", "/qfuse-admin-test", NULL);
+        execl("/data/qfuse/qfuse-hello", "hello", "-f", "-o", "allow_other", "/qfuse-admin-test", NULL);
         _exit(127);
     }
     close(p[1]);

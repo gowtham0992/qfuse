@@ -54,22 +54,58 @@ static int control_message(resmgr_context_t *c)
     }
 }
 /* With a priority ceiling the channel does not inherit, so a worker waits at
- * the ceiling and, for each request, drops to the client's priority when that
- * is lower. */
+ * a fixed priority: the ceiling, or the deadline's priority when that is
+ * higher. A blocked receiver uses no CPU. QFuse's own handling of a request
+ * then runs at the client's priority, capped at that same level, and only the
+ * filesystem's callbacks drop to the ceiling (callback_pause). So a request
+ * sent while threads above the ceiling keep every CPU busy is still received
+ * and reaches the point where its deadline can be answered, while third-party
+ * code never runs above the ceiling. */
+static int receive_priority(void)
+{
+    if (server.deadline_ns && server.deadline_priority > server.ceiling)
+        return server.deadline_priority;
+    return server.ceiling;
+}
 static dispatch_context_t *pool_block(dispatch_context_t *ctp)
 {
     if (server.ceiling)
-        pthread_setschedprio(pthread_self(), server.ceiling);
+        pthread_setschedprio(pthread_self(), receive_priority());
     return dispatch_block(ctp);
 }
+static void capped_priority(int client, int cap)
+{
+    if (server.ceiling)
+        pthread_setschedprio(pthread_self(), client < cap ? client : cap);
+}
+static void work_priority(int client)
+{
+    capped_priority(client, server.ceiling);
+}
+static void callback_priority(int client, int entering)
+{
+    capped_priority(client, entering ? server.ceiling : receive_priority());
+}
 static void monitor_follow(int priority);
+/* Linux FUSE lets only the user that mounted a filesystem use it unless it was
+ * mounted with allow_other. QFuse does the same at every path lookup, and also
+ * lets root through, since the QNX system's own managers run as root. A file
+ * already open is not checked again, as on Linux. */
+static int connect_allowed(resmgr_context_t *c)
+{
+    if (server.owner->allow_other)
+        return 0;
+    struct _client_info info;
+    if (ConnectClientInfo(c->info.scoid, &info, 0) == -1)
+        return errno;
+    return info.cred.euid == 0 || info.cred.euid == server.owner->mounter ? 0 : EACCES;
+}
 static int pool_handler(dispatch_context_t *ctp)
 {
     resmgr_context_t *c = &ctp->resmgr_context;
-    if (server.ceiling && c->rcvid > 0 && c->info.priority < server.ceiling)
-        pthread_setschedprio(pthread_self(), c->info.priority);
     /* Pulses, including client unblocks, must never wait on backend state. */
     if (c->rcvid <= 0) {
+        work_priority(server.ceiling);
         dispatching++;
         int result = dispatch_handler(ctp);
         dispatching--;
@@ -95,10 +131,16 @@ static int pool_handler(dispatch_context_t *ctp)
     pending = &r;
     monitor_follow(r.priority);
     pthread_mutex_unlock(&pending_mutex);
+    /* The request is known to the monitor now, which follows the client's
+     * priority. QFuse's handling runs at the client's priority up to the
+     * receive level; callbacks run under the ceiling. */
+    capped_priority(c->info.priority, receive_priority());
     current_request = &r;
     fresh_attr = NULL;
     int e = 0;
     if (!control && c->msg->type == _IO_CONNECT)
+        e = connect_allowed(c);
+    if (!e && !control && c->msg->type == _IO_CONNECT)
         e = namespace_connect(c);
     int result;
     if (e || request_cancelled()) {
@@ -277,6 +319,12 @@ static int serve_pool(unsigned workers)
         qf_log(SLOG2_INFO, "%s: attribute cache answered %lu getattr call(s); %lu went to the filesystem",
                server.owner->mountpoint, cache_hits, cache_misses);
     atomic_store(&server.stopping, 1);
+    /* Leave the namespace first: a worker stuck in a callback can keep the pool
+     * from draining for ever, and until the name is gone new clients would be
+     * sent to a server that no longer receives. Open files keep working until
+     * the full detach in fuse_unmount(). */
+    if (server.path_id != -1)
+        resmgr_detach(server.dispatch, server.path_id, _RESMGR_DETACH_PATHNAME);
     int destroyed = thread_pool_destroy(pool);
     int saved = errno;
     pthread_mutex_lock(&pool_mutex);

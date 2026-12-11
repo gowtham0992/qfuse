@@ -314,3 +314,110 @@ GitHub's v0.9.2 tarball, sha512 486974717fa169f2db66be6fe5e72438..., has the sam
 tests, scripts and recipes as the tarball built above; it differs only in
 four documentation and proof files written after the runs. The recipe now
 names v0.9.2 with that checksum.
+
+
+8. v0.9.3, from the published tag, on both self-hosted systems (2026-12-11 UTC)
+-------------------------------------------------------------------------------
+The recipes as committed, fetching GitHub's v0.9.3 tarball (sha512
+b1be98c638dfc5fd4c71b2271e63a8cf...) and the upstream libfuse and SSHFS
+releases. v0.9.3 keeps the handles reserved for root when a user calls
+openfd() (round5-fixes.txt). The sshfs recipe's patch now carries a
+description header, and its pkgdesc says how to start it under QFuse. Same
+steps as section 7: abuild -r for both recipes, install on a system
+without glib, then mount the system's own sshd with qfuse-mount sshfs. The
+lines after "Stopped" are from the two abuild logs. Both systems ran under
+QEMU's software emulation.
+
+## aarch64
+== aarch64, qfuse 0.9.3: QEMU_virt
+qfuse abuild exit 0
+sshfs abuild exit 0
+glib before install: absent
+OK: 643 MiB in 133 packages
+glib after install: installed
+sshfs-3.7.7-r0 depends on:
+openssh
+qfuse
+glib
+SSHFS version 3.7.7
+glib added by hand for the mount check
+Starting background filesystem at /data/sm4...
+/data/sm4: ready (pid 10997783)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+qfuse-mount sshfs exit 0
+hello from the share
+hello.txt
+Stopped /data/sm4
+>>> qfuse: Fetching qfuse-0.9.3.tar.gz::https://github.com/gowtham0992/qfuse/archive/refs/tags/v0.9.3.tar.gz
+/var/cache/distfiles/qfuse-0.9.3.tar.gz: OK
+>>> qfuse: Fetching fuse-3.16.2.tar.gz::https://github.com/libfuse/libfuse/releases/download/fuse-3.16.2/fuse-3.16.2.tar.gz
+/var/cache/distfiles/fuse-3.16.2.tar.gz: OK
+PASS upstream hello: options, init, metadata, listing, open, reads, errors, shutdown
+PASS core: caller context isolation, lifecycle, missing callbacks, oversized replies
+PASS writable core: callback state, caller context, handles, bounds and missing operations
+PASS file-info details: flush saw fi->flush unset 0 time(s); a noflush handle was not flushed; callbacks after create saw O_CREAT or O_EXCL 0 time(s)
+PASS handle scope: only open, create and opendir set the handle; readdir, release and the other callbacks get a copy, as in libfuse
+PASS path gate: independent siblings, atomic rename and conflicting FIFO fairness
+PASS path gate: cancellation removes a queued writer and wakes compatible readers
+PASS path gate: hidden-name extension, alias fallback, resource bounds and empty teardown
+>>> qfuse-dev: Create checksum...
+>>> qfuse-dev: Create qfuse-dev-0.9.3-r0.apk
+>>> qfuse: Create checksum...
+>>> qfuse: Create qfuse-0.9.3-r0.apk
+>>> sshfs: Fetching https://github.com/libfuse/sshfs/releases/download/sshfs-3.7.7/sshfs-3.7.7.tar.xz
+/var/cache/distfiles/sshfs-3.7.7.tar.xz: OK
+/tmp/pkg4/aports/sshfs/install-helper-portable-ln.patch: OK
+Ok:                1
+Fail:              0
+>>> sshfs-doc: Create checksum...
+>>> sshfs-doc: Create sshfs-doc-3.7.7-r0.apk
+>>> sshfs: Create checksum...
+>>> sshfs: Create sshfs-3.7.7-r0.apk
+QNX localhost 8.0.0 2026/06/05-16:21:14EDT QEMU_virt aarch64le QNX
+
+## x86_64
+== x86_64, qfuse 0.9.3: x86pc
+qfuse abuild exit 0
+sshfs abuild exit 0
+glib before install: absent
+OK: 644 MiB in 136 packages
+glib after install: installed
+sshfs-3.7.7-r0 depends on:
+openssh
+qfuse
+glib
+SSHFS version 3.7.7
+glib added by hand for the mount check
+Starting background filesystem at /data/sm4...
+/data/sm4: ready (pid 11178001)
+Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
+qfuse-mount sshfs exit 0
+hello from the share
+hello.txt
+Stopped /data/sm4
+>>> qfuse: Fetching qfuse-0.9.3.tar.gz::https://github.com/gowtham0992/qfuse/archive/refs/tags/v0.9.3.tar.gz
+/var/cache/distfiles/qfuse-0.9.3.tar.gz: OK
+>>> qfuse: Fetching fuse-3.16.2.tar.gz::https://github.com/libfuse/libfuse/releases/download/fuse-3.16.2/fuse-3.16.2.tar.gz
+/var/cache/distfiles/fuse-3.16.2.tar.gz: OK
+PASS upstream hello: options, init, metadata, listing, open, reads, errors, shutdown
+PASS core: caller context isolation, lifecycle, missing callbacks, oversized replies
+PASS writable core: callback state, caller context, handles, bounds and missing operations
+PASS file-info details: flush saw fi->flush unset 0 time(s); a noflush handle was not flushed; callbacks after create saw O_CREAT or O_EXCL 0 time(s)
+PASS handle scope: only open, create and opendir set the handle; readdir, release and the other callbacks get a copy, as in libfuse
+PASS path gate: independent siblings, atomic rename and conflicting FIFO fairness
+PASS path gate: cancellation removes a queued writer and wakes compatible readers
+PASS path gate: hidden-name extension, alias fallback, resource bounds and empty teardown
+>>> qfuse-dev: Create checksum...
+>>> qfuse-dev: Create qfuse-dev-0.9.3-r0.apk
+>>> qfuse: Create checksum...
+>>> qfuse: Create qfuse-0.9.3-r0.apk
+>>> sshfs: Fetching https://github.com/libfuse/sshfs/releases/download/sshfs-3.7.7/sshfs-3.7.7.tar.xz
+/var/cache/distfiles/sshfs-3.7.7.tar.xz: OK
+/tmp/pkg4/aports/sshfs/install-helper-portable-ln.patch: OK
+Ok:                1
+Fail:              0
+>>> sshfs-doc: Create checksum...
+>>> sshfs-doc: Create sshfs-doc-3.7.7-r0.apk
+>>> sshfs: Create checksum...
+>>> sshfs: Create sshfs-3.7.7-r0.apk
+QNX localhost 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64 QNX

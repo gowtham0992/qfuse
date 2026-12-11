@@ -243,7 +243,7 @@ execution from host-only checks and lists the exact qualifications.
   now also runs with SSHFS's own options.
 - The two 2026 SSHFS advisories (CVE-2026-47187, CVE-2026-48711) reproduce on
   QNX with SSHFS 3.7.3 and not with the 3.7.7 now pinned.
-- The `apk` packages build natively on QNX x86_64 and aarch64 from the `v0.9.2`
+- The `apk` packages build natively on QNX x86_64 and aarch64 from the `v0.9.3`
   tag, pass their `check()`, install, and mount: libfuse's `hello.c` built with
   `pkg-config fuse3` alone, and an SFTP share through the packaged SSHFS.
 - One read or write call of any size is completed in full; `init` is told real

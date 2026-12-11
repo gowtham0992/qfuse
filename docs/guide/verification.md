@@ -600,19 +600,19 @@ for it, and QFuse keeps that, so three things are checked:
 
 All three pass on both architectures. In the final runs:
 
-| Median lateness, µs | quiet | busy | one callback stalled | killed |
-| --- | ---: | ---: | ---: | ---: |
-| ARM, priority 60 | 324 | 248 | 247 | 88 |
-| ARM, priority 10 | 190 | 2,179 | 2,263 | 199 |
-| x86, priority 60 | 267 | 226 | 224 | 271 |
-| x86, priority 10 | 101 | 2,122 | 2,191 | 99 |
+| Median lateness, µs | busy | one callback stalled |
+| --- | ---: | ---: |
+| ARM, priority 60 | 248 | 247 |
+| ARM, priority 10 | 2,179 | 2,263 |
+| x86, priority 60 | 226 | 224 |
+| x86, priority 10 | 2,122 | 2,191 |
 
 The loops use QNX high-resolution timers, so these figures are not rounded to
 the 1 ms tick ([new-gates.txt](../proof/new-gates.txt)).
 
-Two things a careful reader will notice. The quiet phase is not the fastest
-for the priority-60 loop: an idle virtual CPU takes longer to wake than a busy
-one, which is the emulator, not QNX. And a loop that falls behind runs its
+The test also runs both loops with no filesystem activity and after the
+filesystem is killed, as the reference its verdicts compare with; those phases
+involve no QFuse work and are not tabulated here. A loop that falls behind runs its
 overdue turns as soon as it gets the processor, so one long delay produces
 several late samples; that is why the verdict compares medians and why the
 priority-60 loop is also required to complete every turn.
@@ -648,10 +648,10 @@ priority 55 that asks for 5 ms of filesystem work, rests 2 ms and repeats.
 
 Median lateness of the priority-50 loop, microseconds:
 
-| guest | quiet | priority-55 client, no ceiling | priority-55 client, ceiling 20 |
-|---|---:|---:|---:|
-| ARM | 264 | 2,114 | 236 |
-| x86 | 247 | 1,839 | 228 |
+| guest | priority-55 client, no ceiling | priority-55 client, ceiling 20 |
+|---|---:|---:|
+| ARM | 2,114 | 236 |
+| x86 | 1,839 | 228 |
 
 On the build before this change the same test fails verdicts 2 to 4: the
 variable is ignored, the callbacks run at 55 and the loop's median is 2,360 µs
@@ -769,6 +769,24 @@ fixed one, on both guests ([round4-fixes.txt](../proof/round4-fixes.txt)).
 
 The supplementary-group case added alongside passes on v0.9.1 too: QNX's
 permission checks already see those groups. It stays as a parity check.
+
+## Fifth review round
+
+One code finding, with a check that fails on v0.9.2 and passes on the fixed
+build on both guests ([round5-fixes.txt](../proof/round5-fixes.txt)).
+
+- **Handles kept for root, through `openfd()`.** A mount allows 1,024 open
+  handles and keeps the last 64 for root. `openfd()` makes a new handle from
+  a descriptor that is already open, without an `open()`, and the reserve was
+  not applied there. `test-limits` has three unprivileged processes call
+  `openfd()` until refused: on v0.9.2 they reached 1,021 handles and root's
+  `open()` then failed with `EMFILE`; now they stop at 957 and root's works.
+
+The full regression after the fix is 242 PASS, 0 FAIL on each guest. On the
+x86_64 guest the ceiling timing check first failed while other programs on
+the host were using several cores, and passed five times running once the
+host was quiet; all fifteen runs, with the host's load, are in the same
+file. Its limits were not changed.
 
 ## System log
 

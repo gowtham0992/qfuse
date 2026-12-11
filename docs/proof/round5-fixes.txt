@@ -1,0 +1,104 @@
+QFuse: fixes from the fifth review round
+========================================
+
+Recorded 2026-12-10 on the QNX 8.0 QEMU guests (aarch64le virt and x86_64,
+four CPUs each). "Before" is the v0.9.2 library and server with the new test
+case; "after" is the fixed build. Test: tests/test_limits.c.
+
+What the check is about:
+- QFuse allows 1024 open handles per mount and keeps 64 of them back for
+  root, so an ordinary user who opens files until refused cannot stop root
+  from opening one. openfd() makes a new handle from a descriptor that is
+  already open, without an open(), and v0.9.2 did not apply the reserve
+  there: a user could go on to the hard limit and root's open then failed.
+  The new case has three uid-1000 processes each open a file once and call
+  openfd() until refused, then has root open the file.
+
+The fix is in io_openfd() in src/qnx_mutations.inc.
+
+The first run of the new case also carried a second case for mmap(), which
+made no handles at all (errno 6) and so could not fail. It was removed, and
+the openfd() case was reworded; its "before" lines below keep the wording
+they were printed with.
+
+1. Before (v0.9.2)
+------------------
+
+## aarch64le
+INFO an unprivileged user held 960 handles and was refused with errno 24; root's open then gave errno 0
+PASS a user who exhausts the open-file limit gets EMFILE and root can still open
+INFO an unprivileged user made 1021 handles with openfd() and stopped with errno 24; root's open then gave errno 24
+FAIL handles made with openfd() cannot lock root out
+
+## x86_64
+INFO an unprivileged user held 960 handles and was refused with errno 24; root's open then gave errno 0
+PASS a user who exhausts the open-file limit gets EMFILE and root can still open
+INFO an unprivileged user made 1021 handles with openfd() and stopped with errno 24; root's open then gave errno 24
+FAIL handles made with openfd() cannot lock root out
+
+2. After
+--------
+
+## aarch64le
+INFO an unprivileged user held 960 handles and was refused with errno 24; root's open then gave errno 0
+PASS a user who exhausts the open-file limit gets EMFILE and root can still open
+INFO an unprivileged user made 957 handles with openfd() and stopped with errno 24; root's open then gave errno 0
+PASS a user who makes handles with openfd() gets EMFILE and root can still open
+
+## x86_64
+INFO an unprivileged user held 960 handles and was refused with errno 24; root's open then gave errno 0
+PASS a user who exhausts the open-file limit gets EMFILE and root can still open
+INFO an unprivileged user made 957 handles with openfd() and stopped with errno 24; root's open then gave errno 0
+PASS a user who makes handles with openfd() gets EMFILE and root can still open
+
+3. Full native regression on the fixed build
+--------------------------------------------
+The SSHFS suites were not rerun in this round.
+
+## aarch64le: PASS 242 FAIL 0 EXITS 0
+## x86_64: PASS 242 FAIL 0 EXITS 0
+
+4. The x86_64 priority-ceiling timing check and host load
+---------------------------------------------------------
+The first full x86_64 regression on the fixed build gave PASS 241 FAIL 1: the
+timing check of tests/test_ceiling.c ("with the ceiling the priority-50 loop
+keeps its quiet timing"). The guests are emulated on a laptop, and during
+that run other programs on it were using several CPU cores. The check was
+then run alone 15 times on the same fixed build, unchanged, and its limits
+were not altered. Each row is one run; times are in microseconds for the
+priority-50 loop while a priority-55 client reads through a mount with
+--max-priority 20; "late" is turns more than 1 ms late out of about 3,000.
+The check compares these with a phase that has no QFuse activity, which is
+not tabulated here.
+
+host state                     with ceiling 20: median  99th  late   result
+
+other programs busy, load 9-12                     262   718     6   pass
+other programs busy, load 9-12                     284  1008    32   FAIL
+other programs busy, load 9-12                     377  1966   120   FAIL
+other programs busy, load 9-12                     520  7432   537   FAIL
+other programs busy, load 9-12                     380  1147    51   pass
+a build running, load 8-11                         692 68511  1228   FAIL
+a build running, load 8-11                         387  3523   240   pass
+a build running, load 8-11                         268  6338   151   FAIL
+a build running, load 8-11                         325  5092   106   pass
+a build running, load 8-11                         612 39996  1002   FAIL
+host quiet, load about 3                           178   404     5   pass
+host quiet, load about 3                           248   715    20   pass
+host quiet, load about 3                           210  1423    39   pass
+host quiet, load about 3                           222  1371    34   pass
+host quiet, load about 3                           177   385     2   pass
+
+other programs busy, load 9-12: 2 of 5 passed
+a build running, load 8-11: 2 of 5 passed
+host quiet, load about 3: 5 of 5 passed
+
+Earlier the same day the check had also failed once on each guest with the
+host at load 12, and then passed five times running on each with it quieter;
+those runs are not in the table.
+
+The regression in section 3 is the rerun made with the host quiet. The
+failures follow the host's load; the fix does not touch code this check
+uses. The v0.9.2 build was not rerun under the same load, so that is a
+reading of the figures above and not a separate result. On the aarch64le
+guest the check passed in the first full regression.

@@ -352,6 +352,53 @@ int main(void)
     verdict(refused == EMFILE && !root_error,
             "a user who exhausts the open-file limit gets EMFILE and root can still open");
 
+    /* The same through openfd(), which makes a handle from an open descriptor
+     * without another open(). */
+    memset(holds, 0, 3 * sizeof(struct hold));
+    for (int h = 0; h < 3; h++) {
+        holders[h] = fork();
+        CHECK(holders[h] >= 0);
+        if (!holders[h]) {
+            struct rlimit most;
+            if (!getrlimit(RLIMIT_NOFILE, &most)) {
+                most.rlim_cur = most.rlim_max;
+                setrlimit(RLIMIT_NOFILE, &most);
+            }
+            if (setgid(1000) || setuid(1000))
+                _exit(3);
+            int first = open(path, O_RDONLY);
+            if (first < 0)
+                holds[h].error = errno;
+            while (first >= 0 && holds[h].count < 400) {
+                if (openfd(first, O_RDONLY) < 0) {
+                    holds[h].error = errno;
+                    break;
+                }
+                holds[h].count++;
+            }
+            holds[h].ready = 1;
+            pause();
+            _exit(0);
+        }
+        for (int i = 0; i < 400 && !holds[h].ready; i++)
+            nap(50);
+    }
+    user_total = holds[0].count + holds[1].count + holds[2].count;
+    refused = holds[0].error | holds[1].error | holds[2].error;
+    fd = open(path, O_RDONLY);
+    root_error = fd < 0 ? errno : 0;
+    if (fd >= 0)
+        close(fd);
+    for (int h = 0; h < 3; h++) {
+        kill(holders[h], SIGKILL);
+        waitpid(holders[h], NULL, 0);
+    }
+    printf("INFO an unprivileged user made %d handles with openfd() and stopped with errno %d; "
+           "root's open then gave errno %d\n",
+           user_total, refused, root_error);
+    verdict(user_total > 500 && refused == EMFILE && !root_error,
+            "a user who makes handles with openfd() gets EMFILE and root can still open");
+
     kill(server, SIGTERM);
     int status;
     CHECK(waitpid(server, &status, 0) == server && WIFEXITED(status) && !WEXITSTATUS(status));

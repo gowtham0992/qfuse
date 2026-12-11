@@ -1096,7 +1096,8 @@ def build_home(proof_count, steps):
     rows = []
     for line in realtime:
         m = re.match(r'^INFO (.+?)\s{2,}(\d+)\s+(\d+)\s+(\d+) \|\s+(\d+)$', line)
-        if m and m.group(1) != 'phase':
+        # Only the phases in which QFuse is doing something are charted.
+        if m and m.group(1) != 'phase' and m.group(1) not in ('no filesystem activity', 'filesystem killed'):
             rows.append((m.group(1), int(m.group(2)), int(m.group(5))))
     turns = next((l[5:] for l in realtime if 'turns completed' in l), '')
     late = next((l[5:] for l in realtime if 'more than 1 ms late' in l), '')
@@ -1115,6 +1116,7 @@ def build_home(proof_count, steps):
 
     campaign = (PROOF / 'exfat-campaign.txt').read_text()
     kills = re.search(r'--kills (\d+)', campaign).group(1)
+    regress = re.search(r'full native regression, [^:]+: (\d+) PASS, 0 FAIL on each', readme).group(1)
 
     numbered = [s for s in steps if s['n']]
     total = sum(s['min'] for s in numbered)
@@ -1132,7 +1134,7 @@ def build_home(proof_count, steps):
 and mounts as an ordinary QNX path, served by its own process. Kill that process and the system carries on; QFuse checks the volume and brings it back.</p>
 <div class="cta"><a class="btn primary" href="codelab/index.html">Start the codelab <small>{total} min</small><span class="arr">&rarr;</span></a>
 <a class="btn" href="{REPO}">Source on GitHub</a></div>
-<ul class="specs"><li>v0.9.2</li><li>x86_64 and aarch64le</li><li>FUSE 3 high-level API</li><li>verified in QEMU</li><li>MIT, with LGPL-2.1 libfuse parts</li></ul></div>
+<ul class="specs"><li>v0.9.3</li><li>x86_64 and aarch64le</li><li>FUSE 3 high-level API</li><li>verified in QEMU</li><li>MIT, with LGPL-2.1 libfuse parts</li></ul></div>
 {terminal_html(items, when)}
 </section></div>
 
@@ -1140,7 +1142,7 @@ and mounts as an ordinary QNX path, served by its own process. Kill that process
 <div class="facts"><div><b>{len(ported)}</b><span>filesystems ported and tested: exFAT, SSHFS, bindfs and s3fs</span></div>
 <div><b>{merged}</b><span>porting changes merged by upstream maintainers</span></div>
 <div><b>{kills}</b><span>random kills per guest of the exFAT driver with its crash-order patch; none left a volume its checker could not repair</span></div>
-<div><b>{proof_count}</b><span>recorded runs, kept as printed, failing ones included</span></div></div>
+<div><b>{regress}</b><span>regression checks, all passing on each of the two guests in the latest full run</span></div></div>
 
 <section class="sec"><div class="sec-head"><p class="label">01 · How it works</p><div>
 <h2>A microkernel never needed the kernel module.</h2>
@@ -1155,7 +1157,7 @@ never about FUSE.</p></div></div><div class="ports">{''.join(cards)}</div></sect
 
 <section class="sec"><div class="sec-head"><p class="label">03 · Get it</p><div>
 <h2>Build it with the SDK, or install it on QNX.</h2>
-<p>The same release, <code>v0.9.2</code>, two ways in.</p></div></div>
+<p>The same release, <code>v0.9.3</code>, two ways in.</p></div></div>
 <div class="ways"><div class="way"><p class="label">On a Linux host, with your QNX SDP 8.0</p>
 {code_block(build_cmds, 'sh', 'host')}
 <p>Cross-compiles the library, the tools and the ports for x86_64 or aarch64le, then you copy them to the
@@ -1174,8 +1176,8 @@ repository as <a href="https://github.com/qnx-ports/aports/pull/839">qnx-ports/a
 
 <section class="sec"><div class="sec-head"><p class="label">05 · Measured</p><div>
 <h2>Filesystem work runs at its client's priority.</h2>
-<p>Two 1&nbsp;kHz loops share CPU 0 with a filesystem whose callbacks use the processor. The priority-60 loop keeps its timing while the filesystem is busy,
-stalled and killed; the priority-10 loop, at the clients' own priority, falls behind.</p></div></div>
+<p>Two 1&nbsp;kHz loops share CPU 0 with a filesystem whose callbacks use the processor. The priority-60 loop keeps its timing while the filesystem is busy
+and while one of its callbacks is stalled; the priority-10 loop, at the clients' own priority, falls behind.</p></div></div>
 <div class="rt"><p class="rt-legend"><span><i class="sw-hi"></i>priority-60 loop, median lateness</span><span><i class="sw-lo"></i>priority-10 loop, median lateness</span></p>
 {chart}<ul class="rt-pass">{''.join('<li>%s</li>' % html.escape(p) for p in passes)}</ul>
 <p class="note">{html.escape(turns[0].upper() + turns[1:]) if turns else ''}{('; ' + html.escape(late)) if late else ''}. QNX 8.0 in QEMU on a laptop: emulator timings, not a real-time guarantee.

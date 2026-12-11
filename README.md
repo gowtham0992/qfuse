@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/QNX-8.0-0f766e" alt="QNX 8.0">
   <img src="https://img.shields.io/badge/API-FUSE%203%20high--level-0f766e" alt="FUSE 3 high-level API">
   <img src="https://img.shields.io/badge/targets-x86__64%20%7C%20aarch64le-475569" alt="x86_64 and aarch64le">
-  <a href="https://github.com/gowtham0992/qfuse/tags"><img src="https://img.shields.io/badge/release-v0.9.2-0f766e" alt="Release v0.9.2"></a>
+  <a href="https://github.com/gowtham0992/qfuse/tags"><img src="https://img.shields.io/badge/release-v0.9.3-0f766e" alt="Release v0.9.3"></a>
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20%2B%20LGPL--2.1%20parts-475569" alt="MIT, with LGPL-2.1 libfuse parts in the built library"></a>
 </p>
 
@@ -209,7 +209,7 @@ over a channel that does not go through the mount.
 | [Live workflow](docs/guide/live-workflow.md) | Build on a laptop, run from the mount on QNX |
 | [Measurement](docs/guide/measurement.md) | Small-file cost over SSHFS, method and raw results |
 | [Background](docs/guide/background.md) | Where this fits beside NFS and QNX's own tools, and prior art |
-| [How AI was used](docs/guide/ai-workflow.md) | The working rules, and four rounds of hostile review whose every claim had to survive the target |
+| [How AI was used](docs/guide/ai-workflow.md) | The working rules, and five rounds of hostile review whose every claim had to survive the target |
 
 ## What is verified
 
@@ -283,8 +283,8 @@ execution from host-only checks and lists the exact qualifications.
 - Saturation tests fill the admitted request budget and check timeout handling,
   and that killed clients still exit and the mount still answers while it is full.
 - Clean-clone rebuilds in separate Ubuntu userlands on the same owner's host.
-- The latest full native regression, 29 Nov 2026: 241 PASS, 0 FAIL on each
-  architecture ([round4-fixes.txt](docs/proof/round4-fixes.txt)); the 51
+- The latest full native regression, 10 Dec 2026: 242 PASS, 0 FAIL on each
+  architecture ([round5-fixes.txt](docs/proof/round5-fixes.txt)); the 51
   system calls and the 5,000-file copy it includes are shown in
   [current-native-arm.txt](docs/proof/current-native-arm.txt).
 

@@ -39,6 +39,7 @@ it mattered, on the target or on Linux:
 | 2 | 10 code findings and 6 tutorial snags | 0 | 6 |
 | 3 | 10 code, package and test findings and 6 wording fixes | 1, plus 1 kept by design and documented | 2 |
 | 4 | 12 code and package findings (9 with a failing-before test, 3 checked by reading), 2 tests that claimed more than they showed, and 7 wording fixes | 2 | 1, and 1 detail that did not reproduce |
+| 5 | 1 code finding with a failing-before test (`openfd()` could use up the handles kept for root), and 8 documentation, tutorial and package fixes | 0 | 4, and 1 confirmed by reading but left unchanged (a log call made while a lock is held) |
 
 Examples of each kind:
 

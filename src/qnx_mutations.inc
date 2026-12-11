@@ -1206,6 +1206,19 @@ static int io_mmap(resmgr_context_t *ctp, io_mmap_t *msg, iofunc_ocb_t *base)
 
 static int io_openfd(resmgr_context_t *ctp, io_openfd_t *msg, iofunc_ocb_t *base)
 {
+    /* openfd() makes a handle without an open, so the handles kept back for
+     * root are kept back here too. The memory manager is exempt. */
+    if (!(ctp->info.pid == SYSMGR_PID && ctp->info.nd == ND_LOCAL_NODE) &&
+        server.physical_ocbs >= OCB_LIMIT - OCB_ROOT_RESERVE) {
+        struct _client_info *info = NULL;
+        int e = iofunc_client_info_ext(ctp, 0, &info, IOFUNC_CLIENTINFO_GETGROUPS);
+        if (e)
+            return e;
+        int ordinary = info->cred.euid != 0;
+        iofunc_client_info_ext_free(&info);
+        if (ordinary)
+            return EMFILE;
+    }
     struct open_file *previous = clone_source;
     clone_source = (struct open_file *)base;
     int result = iofunc_openfd_default(ctp, msg, base);

@@ -22,6 +22,8 @@ p.add_argument('narration', type=Path)
 p.add_argument('output', type=Path)
 p.add_argument('--voice', default='Samantha')
 p.add_argument('--rate', type=int, default=172)
+p.add_argument('--audio-dir', type=Path, help='use recorded narration instead of the say voice: one file per '
+               'narration entry, named 01-..., 02-... in narration order (mp3, wav, m4a or aiff)')
 p.add_argument('--font', default='/System/Library/Fonts/Menlo.ttc')
 p.add_argument('--target-note', default='QNX 8.0 aarch64le in QEMU, four CPUs')
 p.add_argument('--max-wait', type=float, default=2.5, help='longest silence kept between outputs, in seconds')
@@ -57,9 +59,17 @@ for i, (title, start, body) in enumerate(marks):
     scenes.append({'title': title, 'span': max(shown, 0.01), 'chars': chars})
 
 work = Path(tempfile.mkdtemp(prefix='qfuse-narration.'))
+order = {n['scene']: i + 1 for i, n in enumerate(narration)}
 def speak(key, words):
-    clip = work / f'{len(list(work.iterdir()))}.aiff'
-    subprocess.run(['say', '-v', a.voice, '-r', str(a.rate), '-o', str(clip), words], check=True)
+    clip = None
+    if a.audio_dir:
+        found = sorted(f for f in a.audio_dir.glob('%02d-*' % order[key])
+                       if f.suffix.lower() in ('.mp3', '.wav', '.m4a', '.aiff'))
+        if not found: raise SystemExit('No narration audio for "%s": expected %02d-*.mp3 in %s' % (key, order[key], a.audio_dir))
+        clip = found[0]
+    else:
+        clip = work / f'{len(list(work.iterdir()))}.aiff'
+        subprocess.run(['say', '-v', a.voice, '-r', str(a.rate), '-o', str(clip), words], check=True)
     seconds = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'format=duration',
                                              '-of', 'csv=p=0', str(clip)], text=True))
     return clip, seconds
@@ -137,9 +147,9 @@ for frame in range(frames):
         draw.text((96, 210), 'Linux filesystems, running on QNX.', font=big, fill=ACCENT)
         if mark:
             picture.paste(mark_large, (width - 64 - 360, 190))
-        for j, line in enumerate(['exFAT with 7 added lines, bindfs with 4, SSHFS unchanged',
+        for j, line in enumerate(['exFAT, SSHFS, bindfs and s3fs: the Linux drivers, almost unchanged',
                                   'Each one an ordinary QNX process: kill it and its supervisor restarts it',
-                                  'A stalled server cannot hang the target or disturb real-time work',
+                                  'A stalled or killed filesystem cannot hang the target',
                                   'Real terminal output from ' + a.target_note]):
             draw.text((96, 330 + j * 64), line, font=font, fill=INK if j < 3 else DIM)
     elif item['kind'] == 'outro':
@@ -148,7 +158,7 @@ for frame in range(frames):
         draw.text((96, 210), 'github.com/gowtham0992/qfuse', font=big, fill=ACCENT)
         for j, line in enumerate(['Experimental. Tested subset of the FUSE 3 high-level API.',
                                   'Root-managed mounts. Verified in QEMU on x86_64 and aarch64le.',
-                                  'Codelab: docs/guide/codelab.md. Recipe: qnx-ports/build-files #334.',
+                                  'Packages: qnx-ports/aports #839, #840. Codelab: qnx/codelabs #101.',
                                   'No hardware, hard-real-time or safety claim.']):
             draw.text((96, 330 + j * 64), line, font=font, fill=INK if j < 3 else DIM)
     else:

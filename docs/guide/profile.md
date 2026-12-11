@@ -109,12 +109,12 @@ therefore take up to one second per descriptor to exit. Explicit fsync and
 ordinary synchronous flush errors remain visible to callers; a deferred flush
 cannot report an error to an already closed descriptor.
 
-## Behaviour matched to QNX's own filesystem
+## Path, error-order and ownership rules
 
 A seeded random-operation test runs the same calls on a native directory and
 through a mount and compares every result
 ([verification](verification.md#random-operations-against-the-native-filesystem)).
-What it found and QFuse now matches:
+QFuse follows what a program on QNX already sees:
 
 - **A path ending in `/` or `/.` names a directory.** On a file it gives
   `ENOTDIR`; a final symlink is followed, even by `lstat`, `readlink`,
@@ -138,19 +138,16 @@ What it found and QFuse now matches:
   changes nothing, including the size other descriptors see.
 
 A directory removed while a descriptor to it is open is not kept alive:
-natively the descriptor still answers `fstat` and `fchmod`, through a mount it
-gets `ENOENT`. Files removed while open are kept, as described below.
+through a mount the descriptor then gets `ENOENT` from `fstat` and `fchmod`. Files removed while open are kept, as described below.
 
 When a rename, rmdir or unlink by an ordinary user is refused for more than
 one reason at once (no write permission, the sticky rule, a directory that is
-not empty), QFuse and QNX's filesystem can name a different one of them. The
-cases the tests pin are listed in `tests/test_parity.c`.
+not empty), which of the errors QFuse names is fixed only for the cases
+`tests/test_parity.c` pins.
 
-Two native behaviours are deliberately not copied. In a sticky directory,
-QNX's filesystem lets a user remove a symlink, or a file the user may write,
-without write permission on the directory; QFuse still requires it. And QNX's own filesystem lets a
-user who does not own a file change its group to one of the user's own groups.
-QFuse lets only the owner do that.
+Two rules are QFuse's own and stricter than a program may expect. In a sticky
+directory, removing any entry needs write permission on the directory. And
+only a file's owner may change its group.
 
 ## Behaviour shared with Linux FUSE
 

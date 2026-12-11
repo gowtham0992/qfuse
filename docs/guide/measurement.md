@@ -1,15 +1,18 @@
 # SSHFS small-file measurements
 
+Every figure here times QFuse and SSHFS, before and after a change to QFuse.
+Nothing here measures QNX's own software.
+
 ## Attribute cache (2026-11-27)
 
 The same 5,000-file tree and helper, on the ARM guest, with the launcher's
 normal SSHFS profile and then with `--cache 5` (attributes kept for five
 seconds unless changed through the mount). One run each, not an average.
 
-| Run | `ls -lR` SSHFS | Read loop SSHFS | `lstat` loop SSHFS | `lstat` loop native |
-| --- | ---: | ---: | ---: | ---: |
-| no cache | 23.21 s | 132.34 s | 40.87 s | 1.23 s |
-| `--cache 5` | 22.12 s | 95.39 s | **16.17 s** | 1.16 s |
+| Run | `ls -lR` SSHFS | Read loop SSHFS | `lstat` loop SSHFS |
+| --- | ---: | ---: | ---: |
+| no cache | 23.21 s | 132.34 s | 40.87 s |
+| `--cache 5` | 22.12 s | 95.39 s | **16.17 s** |
 
 With the cache, 30,497 getattr calls were answered without asking the
 filesystem and 10,104 were passed on: 75% fewer. The `lstat` loop is 2.5 times
@@ -32,12 +35,12 @@ when no file operation intervened. Measured with the same helper, now with an
 `lstat` phase added last, alternating the previous and current SSHFS
 executables:
 
-| Run | `ls -lR` SSHFS | Read loop SSHFS | `lstat` loop native | `lstat` loop SSHFS |
-| --- | ---: | ---: | ---: | ---: |
-| current | 24.64 s | 84.14 s | 1.25 s | **39.34 s** |
-| previous | 23.29 s | 96.67 s | 1.27 s | 79.63 s |
-| current | 23.85 s | 95.51 s | 1.26 s | **44.23 s** |
-| previous | 24.06 s | 97.69 s | 1.22 s | 79.10 s |
+| Run | `ls -lR` SSHFS | Read loop SSHFS | `lstat` loop SSHFS |
+| --- | ---: | ---: | ---: |
+| current | 24.64 s | 84.14 s | **39.34 s** |
+| previous | 23.29 s | 96.67 s | 79.63 s |
+| current | 23.85 s | 95.51 s | **44.23 s** |
+| previous | 24.06 s | 97.69 s | 79.10 s |
 
 `lstat` over SSHFS takes about half as long. Listing and reading did not change
 beyond run-to-run noise. A diagnostic count explains the size of the gain: each
@@ -52,10 +55,10 @@ executables and raw output: [stat-measurement.txt](../proof/stat-measurement.txt
 Author-run before/after samples measured a 5,000-file synthetic tree (10 directories,
 500 files each, 97 deterministic bytes per file; 485,000 bytes total).
 
-| Operation | Baseline native | Baseline SSHFS | Batched native | Batched SSHFS |
-| --- | ---: | ---: | ---: | ---: |
-| `ls -lR`, output discarded | 0.507 s | 91.834 s | 0.525 s | 22.982 s |
-| Sequential verified read loop | 2.632 s | 95.400 s | 2.635 s | 92.180 s |
+| Operation | Baseline SSHFS | Batched SSHFS |
+| --- | ---: | ---: |
+| `ls -lR`, output discarded | 91.834 s | 22.982 s |
+| Sequential verified read loop | 95.400 s | 92.180 s |
 
 The directory-stat batching change made this listing about **4.0× faster**.
 The read-loop difference is small and does not establish a read-speed gain.
@@ -65,17 +68,15 @@ configuration, with the other guest idle. A separate preliminary run during
 third-guest startup is excluded from this comparison.
 
 The read loop opens every named file, checks all 97 bytes, checks EOF and closes
-the descriptor. The native and remote data must match the published generator.
+the descriptor. The data must match the published generator.
 This is a small-file operation measurement, not large-file transfer throughput.
-The listing phase ran first, followed by the read phase; native ran before SSHFS
-within each phase.
+The listing phase ran first, followed by the read phase.
 
 ## Environment and cache state
 
 - Apple M4 Mac; Colima Linux ARM64 Docker host with four CPUs.
 - QNX 8.0.0 aarch64le guest, four active Cortex-A57 vCPUs, 512 MiB RAM,
   native-host QEMU 8.2.2 with multi-threaded TCG.
-- Native reference: newly generated files on the guest's QNX6 data filesystem.
 - Server: native ARM64 Ubuntu 24.04 OpenSSH internal-SFTP container serving a
   read-only Mac bind-mounted synthetic folder. Host filesystem sharing is part
   of this setup's cost.
@@ -87,12 +88,13 @@ within each phase.
   listings, so this must not be described as a cold-cache benchmark.
 
 The [timing helper](../../examples/measure_share.c) uses QNX
-`CLOCK_MONOTONIC` around the native command or read loop. SSH connection setup,
+`CLOCK_MONOTONIC` around the `ls` command or read loop. SSH connection setup,
 fixture creation, mounting and cleanup are outside the timings. `ls` process
 startup is inside the listing timing. The baseline predates directory-stat batching; the optimized run enables it
 without positive cache TTLs or changed helper code.
 The [machine-readable record](../proof/share-measurement.json) includes the source
-hash, dataset and nanosecond results. The baseline core was reused from public revision `9c4e672`. The
+hash, dataset and nanosecond results. The helper has since been reduced to time
+only the mounted tree, and these records hold only the SSHFS figures. The baseline core was reused from public revision `9c4e672`. The
 [optimized record](../proof/share-measurement-optimized.json) identifies the
 rebuilt batching implementation; its later optional service-UID authorization
 change does not participate in this measurement.
@@ -152,8 +154,6 @@ run the helper with the absolute mounted fixture path, for example:
 timeout 900 /data/qfuse/measure-share /data/qfuse-laptop/measure-5000
 ```
 
-The helper creates and normally removes its own native reference tree, printing
-its path before timing. On an interrupted run, stop the owned mount/processes
-and remove only that identified reference tree. Finally stop the share and
+Finally stop the share and
 remove the generated host fixture and staged measurement helper. Do not leave
 ad-hoc binaries on a shared verification target.

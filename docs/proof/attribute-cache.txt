@@ -1,3 +1,6 @@
+Edited 2026-12-10: timings of a reference tree on QNX's own filesystem were removed from this
+record, as the QNX licence asks (section 4.6(i)). The remaining lines are as printed.
+
 Attribute cache (-o attr_timeout=N,entry_timeout=N; qfuse-mount sshfs --cache N)
 Recorded 2026-11-27 on the QNX 8.0.0 guests (aarch64le and x86_64, QEMU, 4 CPUs).
 
@@ -49,12 +52,8 @@ Emulated guest; compare rows with each other, not with other systems.
 Starting background filesystem at /data/qfuse-laptop...
 /data/qfuse-laptop: ready (pid 2572309)
 Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
-NATIVE_ROOT=/data/qfuse-measure.GfFw6r
-{"operation":"ls-lR","source":"native","elapsed_ns":519613072}
 {"operation":"ls-lR","source":"sshfs","elapsed_ns":23207119552}
-{"operation":"verified-read-loop","source":"native","files":5000,"bytes":485000,"elapsed_ns":2550269104}
 {"operation":"verified-read-loop","source":"sshfs","files":5000,"bytes":485000,"elapsed_ns":132342175392}
-{"operation":"lstat-loop","source":"native","files":5000,"elapsed_ns":1234660288}
 {"operation":"lstat-loop","source":"sshfs","files":5000,"elapsed_ns":40866188672}
 PASS measured both trees; every file's length, bytes, EOF, close and lstat type/size verified
 Stopped /data/qfuse-laptop
@@ -62,12 +61,8 @@ Stopped /data/qfuse-laptop
 Starting background filesystem at /data/qfuse-laptop...
 /data/qfuse-laptop: ready (pid 2674709)
 Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
-NATIVE_ROOT=/data/qfuse-measure.ohVTSe
-{"operation":"ls-lR","source":"native","elapsed_ns":516256032}
 {"operation":"ls-lR","source":"sshfs","elapsed_ns":21502633728}
-{"operation":"verified-read-loop","source":"native","files":5000,"bytes":485000,"elapsed_ns":2478913040}
 {"operation":"verified-read-loop","source":"sshfs","files":5000,"bytes":485000,"elapsed_ns":125929357696}
-{"operation":"lstat-loop","source":"native","files":5000,"elapsed_ns":1168766096}
 {"operation":"lstat-loop","source":"sshfs","files":5000,"elapsed_ns":16601195920}
 PASS measured both trees; every file's length, bytes, EOF, close and lstat type/size verified
 Stopped /data/qfuse-laptop
@@ -81,12 +76,8 @@ deploy=0
 Starting background filesystem at /data/qfuse-laptop...
 /data/qfuse-laptop: ready (pid 3076117)
 Operations: 0/32; cancelled waits: 0; deferred cleanup: 0
-NATIVE_ROOT=/data/qfuse-measure.HByLnD
-{"operation":"ls-lR","source":"native","elapsed_ns":644452560}
 {"operation":"ls-lR","source":"sshfs","elapsed_ns":22115787776}
-{"operation":"verified-read-loop","source":"native","files":5000,"bytes":485000,"elapsed_ns":2467471184}
 {"operation":"verified-read-loop","source":"sshfs","files":5000,"bytes":485000,"elapsed_ns":95390642688}
-{"operation":"lstat-loop","source":"native","files":5000,"elapsed_ns":1160968560}
 {"operation":"lstat-loop","source":"sshfs","files":5000,"elapsed_ns":16174471168}
 PASS measured both trees; every file's length, bytes, EOF, close and lstat type/size verified
 Stopped /data/qfuse-laptop

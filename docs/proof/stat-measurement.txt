@@ -1,3 +1,6 @@
+Edited 2026-12-10: timings of a reference tree on QNX's own filesystem were removed from this
+record, as the QNX licence asks (section 4.6(i)). The remaining lines are as printed.
+
 SSHFS small-file measurement: metadata opens without a filesystem handle
 Author-run, 2026-11-19 01:15-01:28 UTC. Same environment and helper as measurement.md:
 QNX 8.0 aarch64le, four vCPUs, 512 MiB, QEMU 8.2.2 MTTCG; OpenSSH internal-sftp in an
@@ -10,16 +13,15 @@ Order: after, before, after, before. One measurement each, no cache flush. The r
 recorded git HEAD 93f44d7 with the core change uncommitted; the binary checksums
 identify what ran. Elapsed seconds, QNX monotonic clock:
 
-run                     ls-lR nat  ls-lR ssh  read nat  read ssh  lstat nat  lstat ssh
-interleave-1-after           0.61      24.64      2.55     84.14       1.25      39.34
-interleave-2-before          0.51      23.29      2.91     96.67       1.27      79.63
-interleave-3-after           0.55      23.85      3.00     95.51       1.26      44.23
-interleave-4-before          0.57      24.06      2.64     97.69       1.22      79.10
+run                     ls-lR ssh  read ssh  lstat ssh
+interleave-1-after       24.64     84.14      39.34
+interleave-2-before      23.29     96.67      79.63
+interleave-3-after      23.85     95.51      44.23
+interleave-4-before      24.06     97.69      79.10
 
 Every run verified each file's length, bytes, EOF, close, and lstat type and size.
 A baseline run of the previous build, finished at 01:00 UTC on 2026-11-19 under heavier host load
-(load average about 9.5), took 54.6 s, 311.6 s and 190.5 s for the three SSHFS phases
-and 1.1 s, 8.2 s and 2.5 s natively; it is excluded from the comparison.
+(load average about 9.5), took 54.6 s, 311.6 s and 190.5 s for the three SSHFS phases; it is excluded from the comparison.
 
 Callback count, from a temporary fixture build that logged getattr and open calls on a
 passthrough mount (ARM guest), for a file three directories below the mount root:
@@ -30,27 +32,15 @@ one for the file. Before the change the file alone cost three getattr calls plus
 release. The parent lookups remain because attribute caching is disabled in this profile.
 
 Raw JSON lines:
-interleave-1-after: {"operation":"ls-lR","source":"native","elapsed_ns":614095536}
 interleave-1-after: {"operation":"ls-lR","source":"sshfs","elapsed_ns":24635096000}
-interleave-1-after: {"operation":"verified-read-loop","source":"native","files":5000,"bytes":485000,"elapsed_ns":2548165808}
 interleave-1-after: {"operation":"verified-read-loop","source":"sshfs","files":5000,"bytes":485000,"elapsed_ns":84143336096}
-interleave-1-after: {"operation":"lstat-loop","source":"native","files":5000,"elapsed_ns":1245450608}
 interleave-1-after: {"operation":"lstat-loop","source":"sshfs","files":5000,"elapsed_ns":39337336576}
-interleave-2-before: {"operation":"ls-lR","source":"native","elapsed_ns":512948144}
 interleave-2-before: {"operation":"ls-lR","source":"sshfs","elapsed_ns":23285465712}
-interleave-2-before: {"operation":"verified-read-loop","source":"native","files":5000,"bytes":485000,"elapsed_ns":2908102288}
 interleave-2-before: {"operation":"verified-read-loop","source":"sshfs","files":5000,"bytes":485000,"elapsed_ns":96672055136}
-interleave-2-before: {"operation":"lstat-loop","source":"native","files":5000,"elapsed_ns":1270098576}
 interleave-2-before: {"operation":"lstat-loop","source":"sshfs","files":5000,"elapsed_ns":79630005648}
-interleave-3-after: {"operation":"ls-lR","source":"native","elapsed_ns":553293728}
 interleave-3-after: {"operation":"ls-lR","source":"sshfs","elapsed_ns":23851395776}
-interleave-3-after: {"operation":"verified-read-loop","source":"native","files":5000,"bytes":485000,"elapsed_ns":2998577376}
 interleave-3-after: {"operation":"verified-read-loop","source":"sshfs","files":5000,"bytes":485000,"elapsed_ns":95509422048}
-interleave-3-after: {"operation":"lstat-loop","source":"native","files":5000,"elapsed_ns":1260422832}
 interleave-3-after: {"operation":"lstat-loop","source":"sshfs","files":5000,"elapsed_ns":44227712960}
-interleave-4-before: {"operation":"ls-lR","source":"native","elapsed_ns":571224528}
 interleave-4-before: {"operation":"ls-lR","source":"sshfs","elapsed_ns":24057229792}
-interleave-4-before: {"operation":"verified-read-loop","source":"native","files":5000,"bytes":485000,"elapsed_ns":2639262464}
 interleave-4-before: {"operation":"verified-read-loop","source":"sshfs","files":5000,"bytes":485000,"elapsed_ns":97690949792}
-interleave-4-before: {"operation":"lstat-loop","source":"native","files":5000,"elapsed_ns":1224414352}
 interleave-4-before: {"operation":"lstat-loop","source":"sshfs","files":5000,"elapsed_ns":79102450608}

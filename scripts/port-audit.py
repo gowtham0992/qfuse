@@ -173,9 +173,9 @@ def report(source, found, called, functions, options, zero_only):
     if versions:
         note = ''
         if any(int(v) < 30 for v in versions):
-            note = '  (below 30 is the libfuse 2 API, with different callback signatures; QFuse provides 30 and 31)'
-        elif all(int(v) > 31 for v in versions):
-            note = '  (QFuse provides the 30 and 31 variants; build with -DFUSE_USE_VERSION=31 if the project allows)'
+            note = '  (below 30 is the libfuse 2 API, with different callback signatures; QFuse provides 30 to 316)'
+        elif all(int(v) > 316 for v in versions):
+            note = '  (QFuse provides versions 30 to 316; build with -DFUSE_USE_VERSION=316 or lower if the project allows)'
         say('FUSE_USE_VERSION: ' + ', '.join(versions) + note)
     say('')
     supported = sorted(op for op in found['callbacks'] if op in called)

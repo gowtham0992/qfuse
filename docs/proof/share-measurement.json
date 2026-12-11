@@ -10,7 +10,7 @@
   "docker_host_cpus": 4,
   "sftp": "Ubuntu 24.04 OpenSSH internal-sftp, native ARM64 container; read-only Mac bind-mounted synthetic share",
   "transport": "QEMU user networking and loopback guestfwd via nc; no physical network or injected latency",
-  "cache": "No cache flush. Native tree just written; host fixture just written. Fresh SSHFS mount; read loop follows ls. Verified QFuse launcher SSHFS profile.",
+  "cache": "No cache flush. Host fixture just written. Fresh SSHFS mount; read loop follows ls. Verified QFuse launcher SSHFS profile.",
   "replicates": 1,
   "instrument_source_sha256": "2e31349bb75b452c7462a22e2236a5be9e735517d218fe377c0d59255997924e",
   "scope": "Single author-run emulated lab measurement, not a hardware/LAN benchmark or NFS comparison.",
@@ -18,20 +18,8 @@
   "results": [
     {
       "operation": "ls-lR",
-      "source": "native",
-      "elapsed_ns": 506898880
-    },
-    {
-      "operation": "ls-lR",
       "source": "sshfs",
       "elapsed_ns": 91834081168
-    },
-    {
-      "operation": "verified-read-loop",
-      "source": "native",
-      "files": 5000,
-      "bytes": 485000,
-      "elapsed_ns": 2631711504
     },
     {
       "operation": "verified-read-loop",
@@ -41,5 +29,6 @@
       "elapsed_ns": 95400264240
     }
   ],
-  "cleanup": "Synthetic host/native fixtures, temporary helper/build directory, mount and share removed."
+  "cleanup": "Synthetic host fixtures, temporary helper/build directory, mount and share removed.",
+  "edited": "2026-12-10: timings of a reference tree on QNX's own filesystem removed (QNX licence section 4.6(i)); instrument_source_sha256 is of the helper as it was when run, which has since been changed to time the mounted tree only."
 }

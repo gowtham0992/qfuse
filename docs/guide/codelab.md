@@ -7,8 +7,8 @@ it, watch QNX carry on, and have it restart itself.
 
 **Time:** about 30 minutes, most of it compiling.
 **You need:** your own activated QNX SDP 8.0 on a Linux x86_64 host, a QNX 8.0
-target you can reach as root (a `mkqnximage` QEMU guest is enough), and this
-repository. On the host: `python3`, `make`, `pkg-config` and `patch`.
+target you can reach as root (a `mkqnximage` QEMU guest is enough). On the
+host: `git`, `curl`, `python3`, `make`, `pkg-config` and `patch`.
 
 The same eight steps apply to any filesystem that uses the high-level FUSE API
 (`struct fuse_operations` and `fuse_main`). The last section is a checklist for
@@ -35,13 +35,14 @@ QNX:    application -> message pass ------------------------> QFuse  -> your cal
 
 First find out which processor your target has: run `uname -m` on it. A
 laptop's QEMU guest is usually `x86_64`; use `aarch64le` for an ARM target.
-Then, from the top of this repository on the host:
+Then, on the host, get QFuse and build it:
 
 <!-- run: host -->
 ```sh
+git clone https://github.com/gowtham0992/qfuse.git && cd qfuse
 export QNX_SDP_ROOT="${QNX_SDP_ROOT:-$HOME/qnx800}"   # where your SDP is installed
 source "$QNX_SDP_ROOT/qnxsdp-env.sh"
-command -v qcc pkg-config patch python3 make          # all five must print a path
+command -v qcc pkg-config patch python3 make curl     # all six must print a path
 export QFUSE_ARCH=x86_64                              # or aarch64le, to match the target
 export QFUSE_REPO="$PWD"
 make install
@@ -61,13 +62,13 @@ Fetch the driver and look at what it asks of FUSE:
 <!-- run: host -->
 ```sh
 python3 scripts/fetch-exfat.py
-mkdir -p /tmp/exfat && tar -xzf .cache/exfat-1.4.0.tar.gz -C /tmp/exfat --strip-components=1
+rm -rf /tmp/exfat && mkdir -p /tmp/exfat && tar -xzf .cache/exfat-1.4.0.tar.gz -C /tmp/exfat --strip-components=1
 python3 scripts/port-audit.py /tmp/exfat
 cd /tmp/exfat
 ```
 
 `port-audit.py` reads the source and compares it with what QFuse provides. For
-this driver it reports the high-level API, 21 of 22 callbacks called, every
+this driver it reports the high-level API, all 22 callbacks called, every
 libfuse function provided, the `-s` switch, and one file that stops on an
 unknown platform: `libexfat/platform.h`. That last line is the whole port, as
 step 4 shows. To see the same things by hand:

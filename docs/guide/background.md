@@ -1,7 +1,7 @@
 # Motivation, prior art and evidence limits
 
 QFuse's verified use is running a tested high-level FUSE subset on QNX 8.0,
-including SSHFS and the optional bindfs port. The source record below motivates
+including the exFAT driver, SSHFS, bindfs and s3fs. The source record below motivates
 that work; it is not evidence that every FUSE filesystem works or that a current
 outside developer has adopted QFuse.
 
@@ -49,10 +49,11 @@ QNX 8.0 library.
 **Inference:** a source-compatibility layer may help developers evaluate FUSE
 implementations for filesystem access that stock QNX 8 no longer supplies.
 That possibility does not establish present-day demand for this particular API
-subset. ntfs-3g, exFAT, SMB and HFS backends remain unported and untested here;
-the discontinuation notice alone does not establish their feasibility.
+subset. The exFAT driver is ported and tested; ntfs-3g, SMB and HFS backends
+are not, and the discontinuation notice alone does not establish their
+feasibility.
 
 The supported claim today is narrower: selected existing FUSE callback code runs
-as QNX 8.0 resource managers, and SSHFS supplies a verified SSH/SFTP host-share
-workflow. Independent adoption, maintenance interest, real-world performance and
+as QNX 8.0 resource managers: exFAT volumes that macOS also accepts, and an
+SSH/SFTP host-share workflow through SSHFS, both tested in QEMU. Independent adoption, maintenance interest, real-world performance and
 additional filesystem compatibility remain separate questions.

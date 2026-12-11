@@ -846,7 +846,7 @@ filesystem process died on an open with `O_TRUNC` by an ordinary user. The
 core dump pointed at the new code, which was removed; natively such an open
 keeps the set-ID bits anyway.
 
-The rest are listed in the [profile](profile.md#behaviour-matched-to-qnxs-own-filesystem):
+The rest are listed in the [profile](profile.md#path-error-order-and-ownership-rules):
 paths ending in `/` or `/.`, the order errors are reported in, rename through a
 symlinked directory, ownership of new symlinks, and the sticky and set-ID bits.
 On the previous build all 18 `test-parity` cases fail; on this build all 18

@@ -1,13 +1,13 @@
 [
   {
     "scene": "intro",
-    "caption": "QFuse runs filesystems written for Linux's FUSE on QNX 8.0, as native resource managers, with no kernel module. The Linux exFAT driver needed seven added lines; SSHFS needs none. This is real output from QNX 8.0 in QEMU, on four ARM cores.",
-    "say": "Q Fuse runs filesystems written for Linux's FUSE on QNX 8, as native resource managers, with no kernel module. The Linux ex fat driver needed seven added lines. S S H F S needs none. This is real output from QNX 8, in QEMU, on four ARM cores."
+    "caption": "In 2019 a QNX developer tried the Linux exFAT driver on QNX: Windows said the disk needed repair, and there was no way to unmount. QFuse finishes that job on QNX 8.0. Linux FUSE filesystems run as native resource managers, with no kernel module. This is real output from QNX 8.0 in QEMU, on four ARM cores.",
+    "say": "In 2019, a QNX developer tried the Linux ex fat driver on QNX. Windows said the disk needed repair, and there was no way to unmount. Q Fuse finishes that job on QNX 8. Linux FUSE filesystems run as native resource managers, with no kernel module. This is real output from QNX 8, in QEMU, on four ARM cores."
   },
   {
     "scene": "A card formatted on a Mac",
-    "caption": "QNX 8.0 documents no exFAT filesystem. Here macOS formats a card image and writes a file. On QNX, the Linux exFAT driver mounts it from a QNX block device, reads the Mac's file and writes its own.",
-    "say": "QNX 8 documents no ex fat filesystem. Here, mac O S formats a card image, and writes a file. On QNX, the Linux ex fat driver mounts it from a QNX block device, reads the Mac's file, and writes its own."
+    "caption": "QNX 8.0 documents no exFAT filesystem. Here macOS formats a card image and writes a file. On QNX, the Linux exFAT driver, with seven added lines, mounts it from a QNX block device, reads the Mac's file and writes its own.",
+    "say": "QNX 8 documents no ex fat filesystem. Here, mac O S formats a card image, and writes a file. On QNX, the Linux ex fat driver, with seven added lines, mounts it from a QNX block device, reads the Mac's file, and writes its own."
   },
   {
     "scene": "Kill the exFAT driver",
@@ -36,7 +36,7 @@
   },
   {
     "scene": "outro",
-    "caption": "The source, the tests and their evidence, and a 30-minute codelab that ports the exFAT driver are on GitHub, and the build recipe is proposed to qnx-ports. QFuse is experimental: a tested subset of the FUSE 3 API, verified in QEMU on x86 and ARM.",
-    "say": "The source, the tests and their evidence, and a thirty minute code lab that ports the ex fat driver, are on GitHub, and the build recipe is proposed to QNX ports. Q Fuse is experimental: a tested subset of the FUSE 3 A P I, verified in QEMU on x86 and ARM."
+    "caption": "Two of the QNX patches are merged upstream. QFuse and SSHFS are submitted as packages to QNX's own repository, with a codelab that ports the exFAT driver. bindfs and s3fs run too. QFuse is experimental: a tested subset of the FUSE 3 API, verified in QEMU on x86 and ARM.",
+    "say": "Two of the QNX patches are merged upstream. Q Fuse and S S H F S are submitted as packages to QNX's own repository, with a code lab that ports the ex fat driver. Bind F S and S 3 F S run too. Q Fuse is experimental: a tested subset of the FUSE 3 A P I, verified in QEMU on x86 and ARM."
   }
 ]

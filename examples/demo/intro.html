@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>QFuse: video intro</title>
+<!--
+  The opening 25 seconds of the demo video, as one 1920x1080 stage.
+  Every element's state is a function of the time t (seconds), set by
+  renderAt(t), so scripts/render-intro.mjs can step it frame by frame.
+  Opened in a browser it plays in a loop; add ?t=7.5 to hold one moment.
+-->
+<style>
+:root{--bg:#0b1118;--panel:#111c27;--edge:#284152;--ink:#eaf0f5;--dim:#83a5bb;--faint:#4f6779;
+--teal:#70e5cf;--amber:#f5b041;--red:#ff8a80;
+--sans:-apple-system,"SF Pro Display","Helvetica Neue",Arial,sans-serif;--mono:Menlo,"SF Mono",Consolas,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;background:#05090d;overflow:hidden}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;background:var(--bg);overflow:hidden;
+transform-origin:0 0;color:var(--ink);font-family:var(--sans)}
+#stage::before{content:"";position:absolute;inset:0;
+background-image:linear-gradient(rgba(255,255,255,.028) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.028) 1px,transparent 1px);
+background-size:80px 80px}
+.abs{position:absolute}
+.scene{position:absolute;inset:0;opacity:0}
+.brand{position:absolute;left:64px;top:40px;display:flex;align-items:center;gap:16px;font:700 40px var(--sans);letter-spacing:-.5px}
+.brand b{color:var(--teal);font-weight:700}
+.rule{position:absolute;left:64px;right:64px;top:112px;height:2px;background:var(--edge);opacity:.7}
+.eyebrow{font:500 26px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--teal)}
+.h1{font:700 72px/1.08 var(--sans);letter-spacing:-1.6px;color:var(--ink)}
+.h1 em{font-style:normal;color:var(--teal)}
+.h1 .warn{color:var(--amber)}
+.sub{font:400 34px/1.35 var(--sans);color:var(--dim)}
+.mono{font-family:var(--mono)}
+
+/* scene Z: the 2019 forum post */
+.quote{position:absolute;left:160px;top:470px;width:1240px;border-left:6px solid var(--amber);background:var(--panel);
+border-radius:0 18px 18px 0;padding:34px 44px}
+.quote .q{font:500 44px/1.3 var(--mono);color:var(--ink)}
+.quote .by{margin-top:18px;font:400 26px var(--mono);color:var(--dim)}
+.gap{position:absolute;top:736px;height:70px;padding:0 30px;border:2px solid var(--amber);border-radius:35px;
+display:flex;align-items:center;font:500 28px var(--mono);color:var(--amber)}
+
+/* scene A */
+.tile{position:absolute;top:470px;width:330px;height:320px;border:2px solid var(--edge);border-radius:18px;background:var(--panel);padding:34px 32px}
+.tile svg{display:block;width:92px;height:92px}
+.tile .name{margin-top:26px;font:600 36px var(--sans);letter-spacing:-.4px}
+.tile .chip{display:inline-block;margin-top:22px;padding:8px 16px;border:2px solid var(--teal);border-radius:10px;font:500 26px var(--mono);color:var(--teal)}
+.qnxbox{position:absolute;left:1420px;top:470px;width:340px;height:320px;border:3px dashed var(--amber);border-radius:18px;padding:34px 32px;display:flex;flex-direction:column;justify-content:center}
+.qnxbox .t{font:700 44px var(--sans);letter-spacing:-.6px}
+.qnxbox .n{margin-top:18px;font:500 28px/1.4 var(--mono);color:var(--amber)}
+.block{position:absolute;left:1296px;top:596px;width:110px;height:68px}
+
+/* scene B */
+.rowlabel{position:absolute;left:160px;font:500 28px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.box{position:absolute;height:92px;border:2px solid var(--edge);border-radius:14px;background:var(--panel);
+display:flex;align-items:center;justify-content:center;font:500 28px var(--mono);color:var(--ink);white-space:nowrap}
+.box.k{border-color:#3a4f60;color:var(--dim);background:#0e1721}
+.box.drv{border-color:var(--teal);color:var(--teal)}
+.box.q{background:var(--teal);border-color:var(--teal);color:#06231f;font-weight:700}
+.ktag{position:absolute;font:500 22px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.wire{position:absolute;height:3px;background:var(--edge);transform-origin:0 50%}
+.wire.t{background:var(--teal)}
+.wirelabel{position:absolute;font:500 24px var(--mono);color:var(--teal)}
+.dot{position:absolute;width:18px;height:18px;border-radius:50%;background:var(--amber);box-shadow:0 0 18px rgba(245,176,65,.7)}
+
+/* scene C */
+.proc{position:absolute;top:430px;width:370px;height:250px;border:2px solid var(--edge);border-radius:18px;background:var(--panel);padding:30px 30px}
+.proc .n{font:700 44px var(--mono);color:var(--ink)}
+.proc .p{margin-top:14px;font:400 27px var(--mono);color:var(--dim)}
+.proc .s{position:absolute;left:30px;bottom:28px;display:flex;align-items:center;gap:14px;font:500 27px var(--mono);color:var(--teal)}
+.proc .led{width:16px;height:16px;border-radius:50%;background:var(--teal)}
+.pill{position:absolute;top:744px;height:70px;padding:0 30px;border:2px solid var(--edge);border-radius:35px;
+display:flex;align-items:center;font:500 28px var(--mono);color:var(--ink);background:var(--panel)}
+.pill i{font-style:normal;color:var(--teal);margin-right:14px}
+
+/* scene D */
+.logo{position:absolute;left:50%;top:300px;width:1140px;margin-left:-570px}
+.endline{position:absolute;left:0;right:0;text-align:center}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="brand" id="brand">
+    <svg width="52" height="52" viewBox="32 28 184 184"><circle cx="120" cy="116" r="72" fill="none" stroke="#70e5cf" stroke-width="32"/><line x1="158" y1="154" x2="197" y2="193" stroke="#f5b041" stroke-width="32" stroke-linecap="round"/><rect x="84" y="85" width="28" height="21" rx="6" fill="#eaf0f5"/><rect x="84" y="96" width="58" height="40" rx="7" fill="#eaf0f5"/></svg>
+    <span><b>Q</b>Fuse</span>
+  </div>
+  <div class="rule" id="rule"></div>
+
+  <!-- Z: where it started -->
+  <div class="scene" id="Z">
+    <div class="abs eyebrow" id="z-eye" style="left:160px;top:190px;color:var(--amber)">OpenQNX forum, 2019</div>
+    <div class="abs h1" id="z-h" style="left:160px;top:240px">A QNX developer ran the Linux<br>exFAT driver on QNX. <em id="z-al">It almost worked.</em></div>
+    <div class="quote" id="z-q"><div class="q">&ldquo;Windows complains and ask the disk to be repaired&rdquo;</div><div class="by">from the developer's post</div></div>
+    <div class="gap" id="z-g0" style="left:160px">no way to unmount</div>
+    <div class="gap" id="z-g1" style="left:560px">only an old driver release would build</div>
+  </div>
+
+  <!-- A: the need -->
+  <div class="scene" id="A">
+    <div class="abs eyebrow" id="a-eye" style="left:160px;top:190px">On Linux</div>
+    <div class="abs h1" id="a-h" style="left:160px;top:240px">A card, a remote folder, a bucket:<br>each one is a <em>FUSE filesystem</em>.</div>
+    <div class="tile" id="a-t0" style="left:160px">
+      <svg viewBox="0 0 92 92" fill="none" stroke="#eaf0f5" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M22 8h34l16 16v60H22z"/><path d="M34 8v18M44 8v18M54 12v14"/></svg>
+      <div class="name">Camera card</div><div class="chip">exFAT</div>
+    </div>
+    <div class="tile" id="a-t1" style="left:540px">
+      <svg viewBox="0 0 92 92" fill="none" stroke="#eaf0f5" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M8 24h28l8 10h40v44H8z"/><path d="M30 58h32M52 48l10 10-10 10"/></svg>
+      <div class="name">Remote folder</div><div class="chip">SSHFS</div>
+    </div>
+    <div class="tile" id="a-t2" style="left:920px">
+      <svg viewBox="0 0 92 92" fill="none" stroke="#eaf0f5" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="46" cy="22" rx="32" ry="10"/><path d="M14 22l8 54c2 6 46 6 48 0l8-54"/><path d="M17 44c10 8 48 8 58 0"/></svg>
+      <div class="name">Storage bucket</div><div class="chip">s3fs</div>
+    </div>
+    <svg class="block" id="a-x" viewBox="0 0 110 68" fill="none" stroke="#f5b041" stroke-width="5" stroke-linecap="round"><path d="M4 34h58"/><path d="M78 16l28 36M106 16L78 52"/></svg>
+    <div class="qnxbox" id="a-q"><div class="t">QNX 8.0</div><div class="n">no FUSE,<br>no /dev/fuse</div></div>
+  </div>
+
+  <!-- B: the idea -->
+  <div class="scene" id="B">
+    <div class="abs h1" id="b-h" style="left:160px;top:190px">In a microkernel, every filesystem<br>is already <em>a process</em>.</div>
+
+    <div class="rowlabel" id="b-l1" style="top:490px">Linux</div>
+    <div class="ktag" id="b-k" style="left:580px;top:422px">inside the kernel</div>
+    <div class="abs" id="b-kb" style="left:566px;top:458px;width:700px;height:120px;border:2px dashed #3a4f60;border-radius:20px"></div>
+    <div class="wire" id="b-w1" style="left:380px;top:516px;width:1320px"></div>
+    <div class="box" id="b-1a" style="left:330px;top:472px;width:170px">program</div>
+    <div class="box k" id="b-1b" style="left:580px;top:472px;width:150px">VFS</div>
+    <div class="box k" id="b-1c" style="left:762px;top:472px;width:210px">FUSE module</div>
+    <div class="box k" id="b-1d" style="left:1004px;top:472px;width:248px">/dev/fuse</div>
+    <div class="box" id="b-1e" style="left:1310px;top:472px;width:180px">libfuse</div>
+    <div class="box drv" id="b-1f" style="left:1530px;top:472px;width:230px">the driver</div>
+
+    <div class="rowlabel" id="b-l2" style="top:678px">QNX</div>
+    <div class="wire t" id="b-w2" style="left:380px;top:704px;width:1320px"></div>
+    <div class="wirelabel" id="b-wl" style="left:760px;top:656px">one message, no kernel module</div>
+    <div class="box" id="b-2a" style="left:330px;top:660px;width:170px">program</div>
+    <div class="box q" id="b-2e" style="left:1310px;top:660px;width:180px">QFuse</div>
+    <div class="box drv" id="b-2f" style="left:1530px;top:660px;width:230px">the driver</div>
+    <div class="dot" id="b-dot" style="top:696px"></div>
+
+    <div class="abs sub" id="b-s" style="left:160px;top:772px"><span style="color:var(--ink)">QFuse is libfuse3 for QNX 8.0, built on resource managers.</span> The Linux drivers compile against it.</div>
+  </div>
+
+  <!-- C: what it buys -->
+  <div class="scene" id="C">
+    <div class="abs h1" id="c-h" style="left:160px;top:190px">Each driver is an ordinary process.<br>Kill one, and <em>only it</em> stops.</div>
+    <div class="proc" id="c-0" style="left:160px"><div class="n">exFAT</div><div class="p" id="c-0p">/mnt/card</div><div class="s" id="c-0s"><span class="led" id="c-0l"></span><span id="c-0t">serving</span></div></div>
+    <div class="proc" id="c-1" style="left:570px"><div class="n">SSHFS</div><div class="p">/mnt/share</div><div class="s"><span class="led" id="c-1l"></span><span>serving</span></div></div>
+    <div class="proc" id="c-2" style="left:980px"><div class="n">bindfs</div><div class="p">/mnt/view</div><div class="s"><span class="led" id="c-2l"></span><span>serving</span></div></div>
+    <div class="proc" id="c-3" style="left:1390px"><div class="n">s3fs</div><div class="p">/mnt/bucket</div><div class="s"><span class="led" id="c-3l"></span><span>serving</span></div></div>
+    <div class="pill" id="c-p0" style="left:160px"><i>+</i>priority ceiling</div>
+    <div class="pill" id="c-p1" style="left:560px"><i>+</i>server-side deadline</div>
+    <div class="pill" id="c-p2" style="left:1034px"><i>+</i>volume check before restart</div>
+  </div>
+
+  <!-- D: the name -->
+  <div class="scene" id="D">
+    <svg class="logo" id="d-logo" viewBox="0 0 760 172"><g transform="translate(4 4) scale(0.75)"><circle cx="120" cy="116" r="72" fill="none" stroke="#70e5cf" stroke-width="32"/><line x1="158" y1="154" x2="197" y2="193" stroke="#f5b041" stroke-width="32" stroke-linecap="round"/><rect x="84" y="85" width="28" height="21" rx="6" fill="#eaf0f5"/><rect x="84" y="96" width="58" height="40" rx="7" fill="#eaf0f5"/></g><text x="212" y="122" font-family="-apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif" font-size="112" font-weight="700" letter-spacing="-2"><tspan fill="#70e5cf">Q</tspan><tspan fill="#eaf0f5">Fuse</tspan></text></svg>
+    <div class="endline h1" id="d-1" style="top:590px;font-size:58px;letter-spacing:-1px">Linux FUSE filesystems, native on QNX 8.0</div>
+    <div class="endline mono" id="d-2" style="top:700px;font-size:32px;color:var(--dim)">exFAT &nbsp;·&nbsp; SSHFS &nbsp;·&nbsp; bindfs &nbsp;·&nbsp; s3fs</div>
+    <div class="endline mono" id="d-3" style="top:770px;font-size:28px;color:var(--teal)">two porting patches merged upstream</div>
+  </div>
+</div>
+
+<script>
+const DURATION = 25.5;
+const $ = id => document.getElementById(id);
+const clamp = x => Math.max(0, Math.min(1, x));
+const out = x => 1 - Math.pow(1 - clamp(x), 3);            // ease-out cubic: arrivals
+const inout = x => { x = clamp(x); return x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3) / 2; };
+const p = (t, start, dur) => clamp((t - start) / dur);     // linear progress of one move
+
+// Arrive: fade in and rise dy px. Used for anything that enters.
+function enter(id, t, start, dur = .5, dy = 26) {
+  const e = out(p(t, start, dur)), el = $(id);
+  el.style.opacity = e; el.style.transform = `translateY(${(1 - e) * dy}px)`;
+  return e;
+}
+// A scene is visible from a to b; it leaves in 0.22 s, faster than things arrive.
+function scene(id, t, a, b) {
+  const o = t < a ? 0 : t < b - .22 ? 1 : t < b ? 1 - p(t, b - .22, .22) : 0;
+  $(id).style.opacity = o; return o > 0;
+}
+
+function renderAt(t) {
+  const [Z0, A0, B0, C0, D0] = [0, 10.0, 14.6, 19.6, 22.8];
+
+  if (scene('Z', t, Z0, A0)) {
+    enter('z-eye', t, .10, .4, 12);
+    enter('z-h', t, .20, .6);
+    // "It almost worked" lights up as it is said, then what went wrong arrives in order.
+    $('z-al').style.opacity = .25 + .75 * out(p(t, 3.6, .4));
+    enter('z-q', t, 4.6, .55, 20);
+    enter('z-g0', t, 7.3, .45, 14);
+    enter('z-g1', t, 7.7, .45, 14);
+  }
+
+  // The small brand stays until the closing card takes over with the full logo.
+  const brand = 1 - p(t, D0 - .22, .22);
+  $('brand').style.opacity = brand; $('rule').style.opacity = brand * .7;
+
+  if (scene('A', t, A0, B0)) {
+    enter('a-eye', t, A0 + .10, .4, 12);
+    enter('a-h', t, A0 + .20, .6);
+    ['a-t0', 'a-t1', 'a-t2'].forEach((id, i) => enter(id, t, A0 + .70 + i * .22, .5));
+    // The same three things cannot go to QNX.
+    enter('a-q', t, A0 + 2.9, .5, 0);
+    const x = out(p(t, A0 + 3.15, .35));
+    $('a-x').style.opacity = x; $('a-x').style.transform = `translateX(${(1 - x) * -18}px)`;
+    const dim = 1 - .32 * out(p(t, A0 + 3.15, .5));
+    ['a-t0', 'a-t1', 'a-t2'].forEach(id => { $(id).style.opacity = Math.min(+$(id).style.opacity, dim); });
+  }
+
+  if (scene('B', t, B0, C0)) {
+    const s = t - B0;
+    enter('b-h', t, B0 + .10, .6);
+    // Linux row: the long way round, drawn left to right.
+    enter('b-l1', t, B0 + .55, .35, 0);
+    $('b-w1').style.transform = `scaleX(${out(p(s, .65, 1.1))})`;
+    ['b-1a', 'b-1b', 'b-1c', 'b-1d', 'b-1e', 'b-1f'].forEach((id, i) => enter(id, t, B0 + .65 + i * .16, .4, 14));
+    enter('b-k', t, B0 + 1.25, .4, 0); enter('b-kb', t, B0 + 1.25, .4, 0);
+    // QNX row: one hop.
+    enter('b-l2', t, B0 + 2.05, .35, 0);
+    $('b-w2').style.transform = `scaleX(${out(p(s, 2.15, .7))})`;
+    ['b-2a', 'b-2e', 'b-2f'].forEach((id, i) => enter(id, t, B0 + 2.15 + i * .2, .4, 14));
+    enter('b-wl', t, B0 + 2.75, .4, 8);
+    // Once the QNX row stands, the Linux row steps back so the eye stays on the short path.
+    const back = 1 - .4 * out(p(s, 2.9, .5));
+    ['b-l1', 'b-w1', 'b-1a', 'b-1b', 'b-1c', 'b-1d', 'b-1e', 'b-1f', 'b-k', 'b-kb'].forEach(id => {
+      $(id).style.opacity = Math.min(+$(id).style.opacity, back); });
+    // A request travels program -> QFuse -> driver, twice.
+    const d = $('b-dot'), cyc = (s - 2.9) / .8;
+    const show = cyc >= 0 && cyc < 2, f = inout(cyc % 1);
+    d.style.opacity = show ? Math.min(1, 6 * Math.min(cyc % 1, 1 - cyc % 1)) : 0;
+    d.style.left = (500 + f * (1530 - 500) - 9) + 'px';
+    enter('b-s', t, B0 + 3.2, .5, 14);
+  }
+
+  if (scene('C', t, C0, D0)) {
+    const s = t - C0;
+    enter('c-h', t, C0 + .10, .6);
+    ['c-0', 'c-1', 'c-2', 'c-3'].forEach((id, i) => enter(id, t, C0 + .35 + i * .1, .4, 18));
+    // The other three keep serving: a slow pulse on their lights the whole time.
+    [1, 2, 3].forEach(i => { $(`c-${i}l`).style.opacity = .55 + .45 * Math.abs(Math.sin((s + i * .3) * 2.6)); });
+    // exFAT: killed at 0.95 s, checked at 1.55 s, serving again at 2.15 s.
+    const KILL = .95, CHECK = 1.55, BACK = 2.15;
+    const card = $('c-0'), txt = $('c-0t'), led = $('c-0l'), st = $('c-0s'), path = $('c-0p');
+    let col = '#70e5cf', label = 'serving', border = '#284152', pathOp = 1;
+    if (s >= KILL && s < CHECK) { col = '#ff8a80'; label = 'killed'; border = '#ff8a80'; pathOp = .25; }
+    else if (s >= CHECK && s < BACK) { col = '#f5b041'; label = 'checking volume'; border = '#f5b041'; pathOp = .25; }
+    else if (s >= BACK) { label = 'checked, serving'; border = '#70e5cf'; }
+    txt.textContent = label; st.style.color = col; led.style.background = col;
+    card.style.borderColor = border; path.style.opacity = pathOp;
+    path.style.textDecoration = (s >= KILL && s < BACK) ? 'line-through' : 'none';
+    // A short shake marks the kill; nothing else on the stage moves with it.
+    const k = p(s, KILL, .3), shake = k > 0 && k < 1 ? Math.sin(k * Math.PI * 5) * 7 * (1 - k) : 0;
+    if (+card.style.opacity >= 1) card.style.transform = `translateX(${shake}px)`;
+    ['c-p0', 'c-p1', 'c-p2'].forEach((id, i) => enter(id, t, C0 + 1.7 + i * .14, .4, 14));
+  }
+
+  if (scene('D', t, D0, DURATION + 1)) {
+    const e = out(p(t, D0 + .05, .6)), l = $('d-logo');
+    l.style.opacity = e; l.style.transform = `scale(${.96 + .04 * e})`;
+    enter('d-1', t, D0 + .30, .5, 16);
+    enter('d-2', t, D0 + .55, .45, 12);
+    enter('d-3', t, D0 + .75, .45, 12);
+  }
+}
+window.renderAt = renderAt; window.DURATION = DURATION;
+
+// Preview in a browser: fit the stage to the window and loop.
+function fit() { const k = Math.min(innerWidth / 1920, innerHeight / 1080); $('stage').style.transform = `scale(${k})`; }
+const q = new URLSearchParams(location.search);
+if (q.has('raw')) { renderAt(0); }
+else { fit(); addEventListener('resize', fit);
+  if (q.has('t')) renderAt(+q.get('t'));
+  else { const t0 = performance.now(); (function loop(now) { renderAt(((now - t0) / 1000) % (DURATION + 1)); requestAnimationFrame(loop); })(t0); } }
+</script>
+</body>
+</html>

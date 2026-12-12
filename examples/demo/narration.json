@@ -1,42 +1,42 @@
 [
   {
     "scene": "intro",
-    "caption": "In 2019 a QNX developer tried the Linux exFAT driver on QNX: Windows said the disk needed repair, and there was no way to unmount. QFuse finishes that job on QNX 8.0. Linux FUSE filesystems run as native resource managers, with no kernel module. This is real output from QNX 8.0 in QEMU, on four ARM cores.",
-    "say": "In 2019, a QNX developer tried the Linux ex fat driver on QNX. Windows said the disk needed repair, and there was no way to unmount. Q Fuse finishes that job on QNX 8. Linux FUSE filesystems run as native resource managers, with no kernel module. This is real output from QNX 8, in QEMU, on four ARM cores."
+    "caption": "In 2019 a QNX developer ran the Linux exFAT driver on QNX. It almost worked: Windows asked to repair the disk, and there was no way to unmount. On Linux, storage like this is a FUSE filesystem. QNX has no FUSE, but in a microkernel every filesystem is already a process: a resource manager. QFuse is the missing layer: libfuse3 for QNX 8.0.",
+    "say": "In 2019, a QNX developer ran the Linux ex fat driver on QNX. It almost worked: Windows asked to repair the disk, and there was no way to unmount. On Linux, storage like this is a FUSE filesystem. QNX has no FUSE, but in a microkernel, every filesystem is already a process: a resource manager. Q Fuse is the missing layer: lib fuse three, for QNX 8."
   },
   {
     "scene": "A card formatted on a Mac",
-    "caption": "QNX 8.0 documents no exFAT filesystem. Here macOS formats a card image and writes a file. On QNX, the Linux exFAT driver, with seven added lines, mounts it from a QNX block device, reads the Mac's file and writes its own.",
-    "say": "QNX 8 documents no ex fat filesystem. Here, mac O S formats a card image, and writes a file. On QNX, the Linux ex fat driver, with seven added lines, mounts it from a QNX block device, reads the Mac's file, and writes its own."
+    "caption": "From here on, real output from QNX 8.0 in QEMU, on four ARM cores. QNX 8.0 documents no exFAT filesystem. A Mac formats a card and writes a file. On QNX, the Linux exFAT driver, with seven added lines, now merged upstream, mounts it from a QNX block device, reads the Mac's file and writes its own.",
+    "say": "From here on, real output from QNX 8, in QEMU, on four ARM cores. QNX 8 documents no ex fat filesystem. A Mac formats a card, and writes a file. On QNX, the Linux ex fat driver, with seven added lines, now merged upstream, mounts it from a QNX block device, reads the Mac's file, and writes its own."
   },
   {
     "scene": "Kill the exFAT driver",
-    "caption": "On QNX a filesystem is just a process. Kill the driver, and the kernel removes its mount point; nothing else is affected. A supervisor runs the exFAT checker on the volume, and only because it passes, serves the same path again. Back on the Mac, Apple's own checker accepts the volume, and the file written on QNX is there.",
-    "say": "On QNX, a filesystem is just a process. Kill the driver, and the kernel removes its mount point. Nothing else is affected. A supervisor runs the ex fat checker on the volume, and only because it passes, serves the same path again. Back on the Mac, Apple's own checker accepts the volume, and the file written on QNX is there."
+    "caption": "The driver is just a process. Kill it, and the kernel removes its mount point. A supervisor runs the exFAT checker and, only because it passes, serves the same path again. Apple's own checker then accepts the volume. 200 random kills per architecture also found a crash-safety bug in the Linux driver itself; the fix is submitted upstream.",
+    "say": "The driver is just a process. Kill it, and the kernel removes its mount point. A supervisor runs the ex fat checker and, only because it passes, serves the same path again. Apple's own checker then accepts the volume. Two hundred random kills per architecture also found a crash safety bug in the Linux driver itself. The fix is submitted upstream."
   },
   {
     "scene": "A laptop folder on QNX, over SSH",
-    "caption": "The same library runs SSHFS. A laptop builds a QNX program into a shared folder. One command mounts that folder on QNX over SSH, and the program runs straight from the mount. Nothing was copied to the target.",
-    "say": "The same library runs S S H F S. A laptop builds a QNX program into a shared folder. One command mounts that folder on QNX over S S H, and the program runs straight from the mount. Nothing was copied to the target."
+    "caption": "The same library runs SSHFS, with no change to its C source. A laptop builds a QNX program into a shared folder. One command mounts that folder on QNX over SSH, and the program runs straight from the mount.",
+    "say": "The same library runs S S H F S, with no change to its C source. A laptop builds a QNX program into a shared folder. One command mounts that folder on QNX over S S H, and the program runs straight from the mount."
   },
   {
     "scene": "The server stops answering",
-    "caption": "Now the server stops answering, as if the network dropped. The reader gives up at its own two-second deadline, while the filesystem code is still stuck. Status still answers, because management does not go through the mount. Resume the server, and the same mount carries on.",
-    "say": "Now the server stops answering, as if the network dropped. The reader gives up at its own two second deadline, while the filesystem code is still stuck. Status still answers, because management does not go through the mount. Resume the server, and the same mount carries on."
+    "caption": "Now the server stops answering, as if the network dropped. The reader gives up at its own two-second deadline while the filesystem code is still stuck. Status still answers. Resume the server, and the same mount carries on.",
+    "say": "Now the server stops answering, as if the network dropped. The reader gives up at its own two second deadline, while the filesystem code is still stuck. Status still answers. Resume the server, and the same mount carries on."
   },
   {
     "scene": "Filesystem work runs at its client's priority",
-    "caption": "Why a real-time kernel matters. Two identical loops share one CPU with a filesystem that is using the processor for priority-10 clients. QNX runs that work at the clients' priority, so the priority-10 loop falls behind, and the priority-60 loop does not, even when a callback is stuck or the filesystem is killed. These are medians on an emulator, not a hardware guarantee.",
-    "say": "Why a real time kernel matters. Two identical loops share one C P U with a filesystem that is using the processor for priority ten clients. QNX runs that work at the clients' priority, so the priority ten loop falls behind, and the priority sixty loop does not, even when a callback is stuck, or the filesystem is killed. These are medians on an emulator, not a hardware guarantee."
+    "caption": "Why a real-time kernel matters. Two identical loops share one CPU with a filesystem working for priority-10 clients. QNX message passing carries each client's priority to the filesystem's work, so the priority-10 loop falls behind and the priority-60 loop does not, even with a callback stuck or the filesystem killed. Medians on an emulator, not a guarantee.",
+    "say": "Why a real time kernel matters. Two identical loops share one C P U with a filesystem working for priority ten clients. QNX message passing carries each client's priority to the filesystem's work, so the priority ten loop falls behind, and the priority sixty loop does not, even with a callback stuck, or the filesystem killed. Medians on an emulator, not a guarantee."
   },
   {
     "scene": "A deadline for a program that set none",
-    "caption": "A filesystem whose reads never return, mounted with a priority ceiling of 20 and a 50 ms deadline for clients at priority 30 and above. An unmodified cat at priority 40 gets Connection timed out instead of hanging, and the QNX system log records it.",
-    "say": "Here a filesystem's reads never return. Mounted with a ceiling of twenty and a fifty millisecond deadline, an ordinary cat at priority forty gets connection timed out, instead of hanging. The QNX system log records which client it answered."
+    "caption": "A filesystem whose reads never return, mounted with a priority ceiling of 20 and a 50 ms deadline. An ordinary cat at priority 40 gets \"Connection timed out\" after 51 ms instead of hanging. The QNX system log names the client it answered.",
+    "say": "Here a filesystem's reads never return. Mounted with a priority ceiling of twenty and a fifty millisecond deadline, an ordinary cat at priority forty gets connection timed out after fifty one milliseconds, instead of hanging. The QNX system log names the client it answered."
   },
   {
     "scene": "outro",
-    "caption": "Two of the QNX patches are merged upstream. QFuse and SSHFS are submitted as packages to QNX's own repository, with a codelab that ports the exFAT driver. bindfs and s3fs run too. QFuse is experimental: a tested subset of the FUSE 3 API, verified in QEMU on x86 and ARM.",
-    "say": "Two of the QNX patches are merged upstream. Q Fuse and S S H F S are submitted as packages to QNX's own repository, with a code lab that ports the ex fat driver. Bind F S and S 3 F S run too. Q Fuse is experimental: a tested subset of the FUSE 3 A P I, verified in QEMU on x86 and ARM."
+    "caption": "Two porting patches are merged upstream. QFuse and SSHFS build on QNX itself and are submitted to QNX's package repository, with a codelab that ports the exFAT driver. 242 checks pass on x86 and ARM. Written with AI coding agents under one rule: nothing counts until it runs on QNX. QFuse is experimental, and verified in QEMU.",
+    "say": "Two porting patches are merged upstream. Q Fuse and S S H F S build on QNX itself, and are submitted to QNX's package repository, with a code lab that ports the ex fat driver. Two hundred forty two checks pass on x86 and ARM. It was written with A I coding agents, under one rule: nothing counts until it runs on QNX. Q Fuse is experimental, and verified in QEMU."
   }
 ]

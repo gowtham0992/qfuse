@@ -26,6 +26,8 @@ p.add_argument('--audio-dir', type=Path, help='use recorded narration instead of
                'narration entry, named 01-..., 02-... in narration order (mp3, wav, m4a or aiff)')
 p.add_argument('--font', default='/System/Library/Fonts/Menlo.ttc')
 p.add_argument('--target-note', default='QNX 8.0 aarch64le in QEMU, four CPUs')
+p.add_argument('--intro-frames', type=Path, help='directory of 1920x1080 PNG frames at 30 per second '
+               '(scripts/render-intro.mjs) shown in place of the opening title card')
 p.add_argument('--max-wait', type=float, default=2.5, help='longest silence kept between outputs, in seconds')
 a = p.parse_args()
 
@@ -83,6 +85,10 @@ def add(kind, entry, extra):
     timeline.append({'kind': kind, 'start': clock, 'length': length, 'caption': entry['caption'], 'speech': seconds})
     clock += length
 add('intro', by_scene['intro'], 1.4)
+intro_frames = sorted(a.intro_frames.glob('f*.png')) if a.intro_frames else []
+if intro_frames:
+    # The animation plays once at its own speed and holds its last frame until the narration ends.
+    timeline[0]['length'] = clock = max(timeline[0]['length'], len(intro_frames) / 30)
 for s in scenes:
     entry = by_scene[s['title']]
     add('scene', entry, 1.2)
@@ -99,7 +105,7 @@ for item in timeline:
     print(f"  {start // 60}:{start % 60:02d}  {item.get('title', item['kind'])}")
 if duration >= 179: raise SystemExit('Narrated video would reach three minutes; shorten the narration')
 
-width, height, fps = 1920, 1080, 15
+width, height, fps = 1920, 1080, 30 if intro_frames else 15
 font = ImageFont.truetype(a.font, 24); small = ImageFont.truetype(a.font, 21)
 big = ImageFont.truetype(a.font, 44); caption_font = ImageFont.truetype(a.font, 27)
 INK, DIM, ACCENT, PANEL, EDGE, BG = '#eaf0f5', '#83a5bb', '#70e5cf', '#111c27', '#284152', '#0b1118'
@@ -137,6 +143,11 @@ frames = int(duration * fps) + 1
 for frame in range(frames):
     t = frame / fps
     item = next(x for x in timeline if x['start'] <= t < x['start'] + x['length'] or x is timeline[-1])
+    if item['kind'] == 'intro' and intro_frames:
+        picture = Image.open(intro_frames[min(int(t * 30), len(intro_frames) - 1)]).convert('RGB')
+        draw_caption(ImageDraw.Draw(picture), item['caption'])
+        encoder.stdin.write(picture.tobytes())
+        continue
     picture = Image.new('RGB', (width, height), BG); draw = ImageDraw.Draw(picture)
     if mark:
         picture.paste(mark_small, (60, 30))
@@ -157,7 +168,7 @@ for frame in range(frames):
             picture.paste(mark_large, (width - 64 - 360, 190))
         draw.text((96, 210), 'github.com/gowtham0992/qfuse', font=big, fill=ACCENT)
         for j, line in enumerate(['Experimental. Tested subset of the FUSE 3 high-level API.',
-                                  'Root-managed mounts. Verified in QEMU on x86_64 and aarch64le.',
+                                  '242 regression checks pass on x86_64 and aarch64le, in QEMU.',
                                   'Packages: qnx-ports/aports #839, #840. Codelab: qnx/codelabs #101.',
                                   'No hardware, hard-real-time or safety claim.']):
             draw.text((96, 330 + j * 64), line, font=font, fill=INK if j < 3 else DIM)

@@ -21,6 +21,7 @@
 
 <p align="center">
   <a href="https://gowtham0992.github.io/qfuse/"><b>Website</b></a> ·
+  <a href="https://youtu.be/YEc3trXMxLY">Demo video (3 min)</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="https://gowtham0992.github.io/qfuse/codelab/">Codelab</a> ·
   <a href="#port-your-own-filesystem">Port your own</a> ·
@@ -51,7 +52,7 @@ Four filesystems are ported and tested:
 
 <p align="center">
   <img src="docs/assets/demo-kill-exfat.png" alt="The exFAT driver is killed on QNX; it is checked and served again, and macOS accepts the volume" width="820"><br>
-  <sub>From the demo, actual output: the exFAT driver is killed, checked and served again, and macOS accepts the volume.</sub>
+  <sub>From the <a href="https://youtu.be/YEc3trXMxLY">demo video</a>, actual output: the exFAT driver is killed, checked and served again, and macOS accepts the volume.</sub>
 </p>
 
 ## What the microkernel adds

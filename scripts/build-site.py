@@ -1133,6 +1133,7 @@ def build_home(proof_count, steps):
 <p class="lede">QFuse is a <code>libfuse3</code> for QNX 8.0. A filesystem written for Linux's FUSE&nbsp;3 API compiles against it
 and mounts as an ordinary QNX path, served by its own process. Kill that process and the system carries on; QFuse checks the volume and brings it back.</p>
 <div class="cta"><a class="btn primary" href="codelab/index.html">Start the codelab <small>{total} min</small><span class="arr">&rarr;</span></a>
+<a class="btn" href="https://youtu.be/YEc3trXMxLY">Watch the demo <small>3 min</small></a>
 <a class="btn" href="{REPO}">Source on GitHub</a></div>
 <ul class="specs"><li>v0.9.3</li><li>x86_64 and aarch64le</li><li>FUSE 3 high-level API</li><li>verified in QEMU</li><li>MIT, with LGPL-2.1 libfuse parts</li></ul></div>
 {terminal_html(items, when)}
